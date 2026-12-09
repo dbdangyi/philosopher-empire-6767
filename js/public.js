@@ -14,7 +14,6 @@ const els = {
   platoBar: document.getElementById('pub-plato-bar'),
   victory: document.getElementById('pub-victory'),
   dawnBox: document.getElementById('pub-dawn-box'),
-  event: document.getElementById('pub-event'),
   mission: document.getElementById('pub-mission'),
   decrees: document.getElementById('pub-decrees'),
   factionReveal: document.getElementById('pub-faction-reveal'),
@@ -44,7 +43,6 @@ function renderPublicSnapshot(snap) {
   }
 
   els.dawnBox.textContent = snap.dawnReport || '暂无黎明播报';
-  els.event.textContent = snap.eventText || '无随机事件';
   els.mission.textContent = snap.missionText || '本轮未触发公共任务';
   els.exploreRoll.textContent = snap.exploreRoll ?? '--';
 

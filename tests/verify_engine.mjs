@@ -17,6 +17,24 @@ import {
 } from '../js/engine.js';
 import { PUBLIC_MISSIONS } from '../js/data.js';
 
+// 0. 校验同一局内角色不可重复
+assert.throws(() => {
+  setupGame(createInitialState(), {
+    playerCount: 8,
+    counts: { substance: 3, property: 3, physicalism: 2 },
+    assignedCharacterIds: [
+      'descartes',
+      'descartes',
+      'leibniz',
+      'putnam',
+      'jackson',
+      'searle',
+      'super_spartan',
+      'smart',
+    ],
+  });
+}, /只能出现一次/);
+
 // 1. 开局 8 人局：3 实体 + 3 属性 + 2 自由卫队 => Plato 目标 = 6 + 4 = 10
 let st = createInitialState();
 st = setupGame(st, {
@@ -45,7 +63,6 @@ assert.equal(st.players[0].alive, true);
 // 3. 黎明阶段 + 触发公共任务 (紧急法令)
 st = enterDawnPhase(st);
 st = resolveDawnSetup(st, {
-  eventCard: null,
   missionRoll: 15,
   mission: PUBLIC_MISSIONS.find((m) => m.id === 'emergency_decree'),
 });

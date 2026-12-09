@@ -90,7 +90,6 @@ function buildPublicSnapshot(st) {
     headline: st.publicBroadcast?.headline || PHASE_LABELS[st.phase],
     dawnReport: st.publicBroadcast?.dawnReport || '',
     revealedFactionCounts: st.publicBroadcast?.revealedFactionCounts || null,
-    eventText: rs.eventCard ? `【${rs.eventCard.category}】${rs.eventCard.name}：${rs.eventCard.desc}` : '无随机事件',
     missionText: rs.missionTriggered && rs.mission
       ? `${rs.mission.title}（${rs.mission.zhTitle}）：${rs.mission.conditionText} → ${rs.mission.rewardText}`
       : '本轮未触发公共任务',
@@ -239,10 +238,13 @@ function renderSetupCreator(container) {
     </div>
 
     <div class="action-subbox">
-      <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
-        <input type="checkbox" id="setup-manual-mode" />
-        <span><strong>线下实体发牌手动录入模式</strong>（若玩家已从实体牌堆抽卡，勾选此项为每位座位指定角色）</span>
-      </label>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+        <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+          <input type="checkbox" id="setup-manual-mode" />
+          <span><strong>线下实体发牌手动录入模式</strong>（若玩家已从实体牌堆抽卡，勾选此项为每位座位指定角色）</span>
+        </label>
+        <button type="button" id="btn-setup-autofill" class="btn btn-outline btn-sm hidden">🎲 随机不重复预填</button>
+      </div>
       <div id="setup-seats-box" style="margin-top:0.75rem;"></div>
     </div>
 
@@ -256,14 +258,63 @@ function renderSetupCreator(container) {
   const propInput = document.getElementById('setup-prop');
   const physInput = document.getElementById('setup-phys');
   const manualChk = document.getElementById('setup-manual-mode');
+  const autofillBtn = document.getElementById('btn-setup-autofill');
   const seatsBox = document.getElementById('setup-seats-box');
+
+  function syncCharacterUniqueness() {
+    const selects = [...document.querySelectorAll('.setup-player-char')];
+    if (!selects.length) return;
+
+    const chosenBy = new Map();
+    selects.forEach((sel, idx) => {
+      if (sel.value) chosenBy.set(sel.value, idx + 1);
+    });
+
+    selects.forEach((sel, idx) => {
+      const seatNum = idx + 1;
+      [...sel.options].forEach((opt) => {
+        if (!opt.value) return;
+        const ownerSeat = chosenBy.get(opt.value);
+        const baseLabel = opt.dataset.baseLabel || opt.textContent;
+        opt.dataset.baseLabel = baseLabel;
+        if (ownerSeat && ownerSeat !== seatNum) {
+          opt.disabled = true;
+          opt.textContent = `${baseLabel}（已由 ${ownerSeat}号 选用）`;
+        } else {
+          opt.disabled = false;
+          opt.textContent = baseLabel;
+        }
+      });
+    });
+
+    // 若已选满，同步派别人数统计
+    const counts = { substance: 0, property: 0, physicalism: 0 };
+    let selectedCount = 0;
+    selects.forEach((sel) => {
+      if (!sel.value) return;
+      const ch = CHARACTERS.find((c) => c.id === sel.value);
+      if (ch) {
+        counts[ch.faction] += 1;
+        selectedCount += 1;
+      }
+    });
+    if (selectedCount === selects.length) {
+      subInput.value = counts.substance;
+      propInput.value = counts.property;
+      physInput.value = counts.physicalism;
+    }
+  }
 
   function renderSeatInputs() {
     const n = Math.max(6, Math.min(18, Number(countInput.value) || 8));
     const isManual = manualChk.checked;
-    const charOptions = CHARACTERS.map(
-      (c) => `<option value="${c.id}">[${FACTIONS[c.faction].name}] ${c.zhName} (${c.enName})</option>`
-    ).join('');
+    autofillBtn.classList.toggle('hidden', !isManual);
+    const charOptions = [
+      '<option value="">-- 请选择角色（不可重复） --</option>',
+      ...CHARACTERS.map(
+        (c) => `<option value="${c.id}">[${FACTIONS[c.faction].name}] ${c.zhName} (${c.enName})</option>`
+      ),
+    ].join('');
 
     let html = '<div class="form-grid">';
     for (let i = 1; i <= n; i += 1) {
@@ -276,7 +327,25 @@ function renderSetupCreator(container) {
     }
     html += '</div>';
     seatsBox.innerHTML = html;
+
+    if (isManual) {
+      document.querySelectorAll('.setup-player-char').forEach((sel) => {
+        sel.addEventListener('change', syncCharacterUniqueness);
+      });
+      syncCharacterUniqueness();
+    }
   }
+
+  autofillBtn.onclick = () => {
+    const selects = [...document.querySelectorAll('.setup-player-char')];
+    const pool = CHARACTERS.filter((c) => !c.isOptional)
+      .map((c) => c.id)
+      .sort(() => Math.random() - 0.5);
+    selects.forEach((sel, idx) => {
+      sel.value = pool[idx] || '';
+    });
+    syncCharacterUniqueness();
+  };
 
   countInput.addEventListener('change', () => {
     const n = Number(countInput.value);
@@ -299,9 +368,16 @@ function renderSetupCreator(container) {
         physicalism: Number(physInput.value),
       };
       const names = [...document.querySelectorAll('.setup-player-name')].map((el) => el.value);
-      const assigned = manualChk.checked
-        ? [...document.querySelectorAll('.setup-player-char')].map((el) => el.value)
-        : null;
+      let assigned = null;
+      if (manualChk.checked) {
+        assigned = [...document.querySelectorAll('.setup-player-char')].map((el) => el.value);
+        if (assigned.some((id) => !id)) {
+          throw new Error('手动录入模式下，请为每一位玩家选择角色');
+        }
+        if (new Set(assigned).size !== assigned.length) {
+          throw new Error('同一局游戏中每个角色只能出现一次，请检查重复选择');
+        }
+      }
 
       const next = setupGame(state, {
         playerCount: n,
@@ -439,9 +515,6 @@ function renderNightPanel(container) {
 
 function renderDawnPanel(container) {
   const rs = state.roundState;
-  const eventOptions = state.customEvents
-    .map((e) => `<option value="${e.id}" ${rs.eventCard?.id === e.id ? 'selected' : ''}>[${e.category}] ${e.name}</option>`)
-    .join('');
   const missionOptions = state.customMissions
     .map((m) => `<option value="${m.id}" ${rs.mission?.id === m.id ? 'selected' : ''}>${m.zhTitle} (${m.title})</option>`)
     .join('');
@@ -451,14 +524,6 @@ function renderDawnPanel(container) {
     <div class="alert-ok">${state.publicBroadcast.dawnReport}</div>
 
     <div class="form-grid">
-      <div class="form-field">
-        <label>抽取本轮随机事件卡</label>
-        <select id="dawn-event-select">
-          <option value="">无随机事件</option>
-          ${eventOptions}
-          <option value="__custom__">✍️ 现场手填实体事件卡...</option>
-        </select>
-      </div>
       <div class="form-field">
         <label>公共任务 D20 掷骰（11–20 触发）</label>
         <div style="display:flex;gap:0.4rem;">
@@ -472,50 +537,22 @@ function renderDawnPanel(container) {
       </div>
     </div>
 
-    <div id="dawn-custom-event-box" class="action-subbox hidden">
-      <h4>✍️ 现场录入实体事件卡</h4>
-      <div class="form-grid">
-        <input type="text" id="custom-evt-cat" value="环境事件" placeholder="类别（环境/科技事件）" />
-        <input type="text" id="custom-evt-name" placeholder="事件名称" />
-      </div>
-      <textarea id="custom-evt-desc" rows="2" style="width:100%;" placeholder="事件描述与效果"></textarea>
-    </div>
-
     <div class="btn-group">
-      <button id="btn-save-dawn" class="btn btn-primary">💾 确认事件与任务判定</button>
+      <button id="btn-save-dawn" class="btn btn-primary">💾 确认公共任务判定</button>
       <button id="btn-to-explore" class="btn btn-gold">🗺️ 进入阶段 3A · 地点探索</button>
     </div>
   `;
-
-  const evtSel = document.getElementById('dawn-event-select');
-  const customBox = document.getElementById('dawn-custom-event-box');
-  evtSel.addEventListener('change', () => {
-    customBox.classList.toggle('hidden', evtSel.value !== '__custom__');
-  });
 
   document.getElementById('btn-dawn-rand-roll').onclick = () => {
     document.getElementById('dawn-mission-roll').value = Math.floor(Math.random() * 20) + 1;
   };
 
   document.getElementById('btn-save-dawn').onclick = () => {
-    let eventCard = null;
-    if (evtSel.value === '__custom__') {
-      const name = document.getElementById('custom-evt-name').value.trim() || '现场自定义事件';
-      eventCard = {
-        id: 'custom_' + Date.now(),
-        category: document.getElementById('custom-evt-cat').value.trim() || '随机事件',
-        name,
-        desc: document.getElementById('custom-evt-desc').value.trim() || '按实体卡牌效果执行。',
-      };
-    } else if (evtSel.value) {
-      eventCard = state.customEvents.find((e) => e.id === evtSel.value) || null;
-    }
-
     const rollVal = document.getElementById('dawn-mission-roll').value;
     const missionId = document.getElementById('dawn-mission-select').value;
     const mission = state.customMissions.find((m) => m.id === missionId) || null;
 
-    commitState(resolveDawnSetup(state, { eventCard, missionRoll: rollVal, mission }));
+    commitState(resolveDawnSetup(state, { missionRoll: rollVal, mission }));
   };
 
   document.getElementById('btn-to-explore').onclick = () => commitState(enterExplorePhase(state));
@@ -1015,7 +1052,7 @@ function renderStaticReferenceTabs() {
   // 人物图鉴
   renderCharacterCodex('all');
 
-  // 公共任务 & 随机事件图鉴
+  // 公共任务图鉴
   document.getElementById('codex-missions').innerHTML = state.customMissions
     .map(
       (m) => `
@@ -1026,16 +1063,6 @@ function renderStaticReferenceTabs() {
         </div>
         <div class="muted">条件：${m.conditionText}</div>
         <div>奖励：${m.rewardText}</div>
-      </div>`
-    )
-    .join('');
-
-  document.getElementById('codex-events').innerHTML = state.customEvents
-    .map(
-      (e) => `
-      <div class="codex-item">
-        <div><span class="tag tag-gold">${e.category}</span> <strong>${e.name}</strong></div>
-        <div class="muted">${e.desc}</div>
       </div>`
     )
     .join('');

@@ -9,7 +9,6 @@ import {
   CHARACTERS,
   LOCATIONS,
   PUBLIC_MISSIONS,
-  RANDOM_EVENTS,
 } from './data.js';
 
 export const PHASES = ['SETUP', 'NIGHT', 'DAWN', 'EXPLORE', 'RESOURCE', 'COUNCIL'];
@@ -60,9 +59,8 @@ export function createInitialState() {
       revealedFactionCounts: null,
       councilTimerSeconds: 300,
     },
-    // 可自定义的公共任务和事件库副本（支持现场修改匹配实体卡）
+    // 可自定义的公共任务库副本（支持现场修改匹配实体卡）
     customMissions: cloneState(PUBLIC_MISSIONS),
-    customEvents: cloneState(RANDOM_EVENTS),
     logs: [],
   };
 }
@@ -80,7 +78,6 @@ export function createEmptyRoundState(roundNum) {
     pendingEcclesPlayerId: null, // Eccles 刚被刀且可发动意识震荡
     ecclesShockedTargetId: null, // 本轮被 Eccles 震荡的自由卫队（影响本轮探索与投票）
     // 阶段2：黎明
-    eventCard: null, // { id, category, name, desc }
     missionRoll: null,
     missionTriggered: false,
     mission: null,
@@ -139,6 +136,9 @@ export function setupGame(state, opts) {
 
   let selectedChars = [];
   if (Array.isArray(opts.assignedCharacterIds) && opts.assignedCharacterIds.length === playerCount) {
+    if (new Set(opts.assignedCharacterIds).size !== opts.assignedCharacterIds.length) {
+      throw new Error('同一局游戏中每个角色只能出现一次');
+    }
     selectedChars = opts.assignedCharacterIds.map((id) => {
       const ch = getCharacterById(id);
       if (!ch) throw new Error(`未知角色 ID: ${id}`);
@@ -443,24 +443,22 @@ export function enterDawnPhase(state) {
 }
 
 /**
- * 在黎明阶段设置随机事件与 D20 公共任务判定（11-20 触发）
+ * 在黎明阶段进行 D20 公共任务判定（11-20 触发）
  */
 export function resolveDawnSetup(state, opts) {
   const next = cloneState(state);
   const rs = next.roundState;
 
-  rs.eventCard = opts.eventCard || null;
   const roll = Number(opts.missionRoll);
   rs.missionRoll = Number.isFinite(roll) && roll >= 1 && roll <= 20 ? roll : null;
   rs.missionTriggered = rs.missionRoll !== null ? rs.missionRoll >= 11 : Boolean(opts.forceTrigger);
   rs.mission = rs.missionTriggered ? opts.mission || null : null;
 
-  const eventText = rs.eventCard ? `本轮随机事件：【${rs.eventCard.category}】${rs.eventCard.name} — ${rs.eventCard.desc}` : '本轮无特殊随机事件';
   const missionText = rs.missionTriggered && rs.mission
     ? `D20=${rs.missionRoll ?? '手动'}（11-20触发）→ 公共任务【${rs.mission.title} / ${rs.mission.zhTitle}】：${rs.mission.conditionText}`
     : `D20=${rs.missionRoll ?? '-'}（1-10未触发）→ 本轮无公共任务`;
 
-  addLog(next, `黎明事件与任务判定：${eventText}；${missionText}`, `${eventText} | ${missionText}`);
+  addLog(next, `黎明公共任务判定：${missionText}`, missionText);
   return next;
 }
 
