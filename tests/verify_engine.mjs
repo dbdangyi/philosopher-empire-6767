@@ -14,8 +14,9 @@ import {
   enterCouncilPhase,
   resolveCouncilVote,
   advanceToNextRound,
-} from '../js/engine.js';
-import { CHARACTERS, PUBLIC_MISSIONS } from '../js/data.js?v=20261209v5';
+  addPublicViruses,
+} from '../js/engine.js?v=20261209v6';
+import { CHARACTERS, PUBLIC_MISSIONS } from '../js/data.js?v=20261209v6';
 
 assert.equal(CHARACTERS.length, 18, '标准人物牌应为 18 张（无 Dennett 扩展卡）');
 assert.equal(PUBLIC_MISSIONS.length, 5, '公共任务应仅保留 5 张标准卡');
@@ -173,4 +174,12 @@ winTest.players[6].alive = false;
 winTest = resolveCouncilVote(winTest, { 1: 8, 3: 8, 4: 8, 5: 8, 6: 8 }, false);
 assert.equal(winTest.winner?.camp, 'senate', '全部自由卫队淘汰后元老院应立即获胜');
 
-console.log('✅ All 9 core rule & public-pool assertions passed!');
+// 10. 测试公共池 2 份病毒抵消 1 点 Plato 进度
+addPublicViruses(winTest, 1);
+assert.equal(winTest.publicPool.virusesRemainder, 1, '注入 1 份病毒应余留 1/2');
+assert.equal(winTest.platoProgress, 3, '1 份病毒不足 2 份，Plato 进度暂不扣减');
+addPublicViruses(winTest, 1);
+assert.equal(winTest.publicPool.virusesRemainder, 0, '注入第 2 份病毒后余留应归 0');
+assert.equal(winTest.platoProgress, 2, '累计满 2 份病毒应抵消 1 点 Plato 进度');
+
+console.log('✅ All 10 core rule & public-pool assertions passed!');

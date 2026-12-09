@@ -10,7 +10,7 @@ import {
   PUBLIC_MISSIONS,
   PHILOSOPHY_GLOSSARY,
   PHASE_GUIDES,
-} from './data.js?v=20261209v5';
+} from './data.js?v=20261209v6';
 
 import {
   PHASE_LABELS,
@@ -32,7 +32,7 @@ import {
   advanceToNextRound,
   syncWinner,
   addLog,
-} from './engine.js?v=20261209v5';
+} from './engine.js?v=20261209v6';
 
 const STATE_KEY = 'empire6767_gm_state_v1';
 const PUBLIC_SNAPSHOT_KEY = 'empire6767_public_snapshot';
@@ -50,7 +50,9 @@ function sanitizeLoadedState(st) {
   st.customMissions = cloneState(PUBLIC_MISSIONS);
   delete st.customEvents;
   if (!st.publicPool) {
-    st.publicPool = { fragmentsRemainder: 0, totalFragments: 0, totalViruses: 0 };
+    st.publicPool = { fragmentsRemainder: 0, virusesRemainder: 0, totalFragments: 0, totalViruses: 0 };
+  } else if (typeof st.publicPool.virusesRemainder !== 'number') {
+    st.publicPool.virusesRemainder = 0;
   }
   if (st.roundState) {
     delete st.roundState.eventCard;
@@ -184,10 +186,12 @@ function renderTopBar() {
   document.getElementById('hud-plato-bar').style.width = `${pct}%`;
   const poolRemEl = document.getElementById('hud-pool-rem');
   if (poolRemEl) {
-    const rem = state.publicPool?.fragmentsRemainder || 0;
+    const fRem = state.publicPool?.fragmentsRemainder || 0;
+    const vRem = state.publicPool?.virusesRemainder || 0;
     const totalF = state.publicPool?.totalFragments || 0;
     const totalV = state.publicPool?.totalViruses || 0;
-    poolRemEl.textContent = `公共池余留碎片: ${rem}/2（累计 🧩${totalF} · 🦠${totalV}）`;
+    poolRemEl.textContent = `池余留 🧩${fRem}/2 · 🦠${vRem}/2`;
+    poolRemEl.title = `累计注入数据碎片 ${totalF} 份，累计注入病毒 ${totalV} 份`;
   }
 
   const sub = state.players.filter((p) => p.alive && p.faction === 'substance').length;

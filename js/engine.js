@@ -9,7 +9,7 @@ import {
   CHARACTERS,
   LOCATIONS,
   PUBLIC_MISSIONS,
-} from './data.js?v=20261209v5';
+} from './data.js?v=20261209v6';
 
 export const PHASES = ['SETUP', 'NIGHT', 'DAWN', 'EXPLORE', 'RESOURCE', 'COUNCIL'];
 
@@ -51,6 +51,7 @@ export function createInitialState() {
     platoTarget: 10,
     publicPool: {
       fragmentsRemainder: 0, // 公共池余留碎片（0 或 1，满 2 份自动折算 +1 Plato 进度）
+      virusesRemainder: 0, // 公共池余留病毒（0 或 1，满 2 份自动折算 -1 Plato 进度）
       totalFragments: 0,
       totalViruses: 0,
     },
@@ -314,12 +315,12 @@ export function eliminatePlayer(state, playerId, causeLabel) {
  */
 export function addPublicFragments(state, count) {
   if (!state.publicPool) {
-    state.publicPool = { fragmentsRemainder: 0, totalFragments: 0, totalViruses: 0 };
+    state.publicPool = { fragmentsRemainder: 0, virusesRemainder: 0, totalFragments: 0, totalViruses: 0 };
   }
   const n = Math.max(0, Math.floor(Number(count) || 0));
   if (n === 0) return 0;
   state.publicPool.totalFragments += n;
-  const total = state.publicPool.fragmentsRemainder + n;
+  const total = (state.publicPool.fragmentsRemainder || 0) + n;
   const gained = Math.floor(total / 2);
   state.publicPool.fragmentsRemainder = total % 2;
   state.platoProgress += gained;
@@ -330,17 +331,20 @@ export function addPublicFragments(state, count) {
 }
 
 /**
- * 向公共池注入病毒（每 1 份使 Plato 进度 -1，最低为 0）
+ * 向公共池注入病毒（满 2 份自动抵消 1 点 Plato 进度，单数余留保留在 publicPool.virusesRemainder）
  */
 export function addPublicViruses(state, count) {
   if (!state.publicPool) {
-    state.publicPool = { fragmentsRemainder: 0, totalFragments: 0, totalViruses: 0 };
+    state.publicPool = { fragmentsRemainder: 0, virusesRemainder: 0, totalFragments: 0, totalViruses: 0 };
   }
   const n = Math.max(0, Math.floor(Number(count) || 0));
   if (n === 0) return 0;
   state.publicPool.totalViruses += n;
+  const total = (state.publicPool.virusesRemainder || 0) + n;
+  const loss = Math.floor(total / 2);
+  state.publicPool.virusesRemainder = total % 2;
   const before = state.platoProgress;
-  state.platoProgress = Math.max(0, state.platoProgress - n);
+  state.platoProgress = Math.max(0, state.platoProgress - loss);
   return before - state.platoProgress;
 }
 
@@ -609,9 +613,9 @@ export function resolveExploration(state, opts) {
         }
       } else if (locId === 'laboratory') {
         if (p.faction === 'physicalism') {
-          addPublicViruses(next, 1 * mult);
+          const lost = addPublicViruses(next, 1 * mult);
           rs.roundStats.physLabSuccessCount += 1;
-          rewardText = `向公共池注入「病毒」×${mult}（Plato 进度即时扣减，当前 ${next.platoProgress}/${next.platoTarget}）`;
+          rewardText = `向公共池注入「病毒」×${mult}（本轮折算 -${lost} 进度，当前余留 ${next.publicPool.virusesRemainder}/2）`;
         } else {
           const gained = addPublicFragments(next, 1 * mult);
           rewardText = `向公共池注入「数据碎片」×${mult}（本轮折算 +${gained} 进度，当前余留 ${next.publicPool.fragmentsRemainder}/2）`;
@@ -863,13 +867,13 @@ export function resolveResourcePhase(state, payload) {
             result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份数据碎片`,
           });
         } else {
-          addPublicViruses(next, 1);
+          const lost = addPublicViruses(next, 1);
           slips.push({
             playerId: src.id,
             seat: src.seat,
             name: src.name,
             type: 'Smart · Identity Theory',
-            result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份病毒（Plato -1）`,
+            result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份病毒（折算 -${lost} 进度，余留 ${next.publicPool.virusesRemainder}/2）`,
           });
         }
         addLog(next, `Smart（${src.seat}号）通过【Identity Theory】复制 ${tgt.seat}号实验室基础奖励并直接注入公共池。`);

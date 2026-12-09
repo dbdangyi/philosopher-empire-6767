@@ -1,7 +1,7 @@
 /**
  * 《哲人帝国 6767》玩家公共投屏页同步控制器（零剧透）
  */
-import { PHASE_LABELS } from './engine.js?v=20261209v5';
+import { PHASE_LABELS } from './engine.js?v=20261209v6';
 
 const STORAGE_KEY = 'empire6767_public_snapshot';
 const CHANNEL_NAME = 'empire6767_sync';
