@@ -72,6 +72,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.card-body :where(p) {
+  flex-grow: 0;
+}
+
 /* 派别语义徽章（兼顾浅色与深色高对比度） */
 .badge-substance {
   background-color: rgba(59, 130, 246, 0.14);
