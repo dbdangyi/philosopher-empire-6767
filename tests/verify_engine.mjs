@@ -17,6 +17,8 @@ import {
 } from '../js/engine.js';
 import { PUBLIC_MISSIONS } from '../js/data.js';
 
+assert.equal(PUBLIC_MISSIONS.length, 5, '公共任务应仅保留 5 张标准卡');
+
 // 0. 校验同一局内角色不可重复
 assert.throws(() => {
   setupGame(createInitialState(), {
@@ -58,7 +60,7 @@ assert.equal('virus' in st.players[0].resources, false, '个人背包不应持�
 
 // 2. 第 1 轮首夜禁刀
 st = startRoundOne(st);
-st = resolveNightAssassination(st, { targetId: 1, useSabotageToken: true });
+st = resolveNightAssassination(st, { targetId: 1 });
 assert.equal(st.roundState.nightDeathPlayerId, null);
 assert.equal(st.players[0].alive, true);
 
@@ -134,11 +136,11 @@ assert.equal(st.round, 2);
 assert.equal(st.phase, 'NIGHT');
 
 // 8. 第 2 轮夜晚：刀 3号（贴了 2 枚防御令牌过载失效 => 死亡！）
-const nightOverload = resolveNightAssassination(st, { targetId: 3, useSabotageToken: false });
+const nightOverload = resolveNightAssassination(st, { targetId: 3 });
 assert.equal(nightOverload.players[2].alive, false, '3号因双防御令牌过载失效，应被暗杀淘汰');
 
 // 9. 测试自由卫队全灭 => 元老院胜
-let winTest = resolveNightAssassination(st, { targetId: 2, useSabotageToken: false });
+let winTest = resolveNightAssassination(st, { targetId: 2 });
 assert.equal(winTest.players[1].alive, false);
 assert.equal(winTest.roundState.pendingEcclesPlayerId, 2, 'Eccles 被刀未受辐射应提示发动意识震荡');
 winTest = triggerEcclesShock(winTest, 2, 8);

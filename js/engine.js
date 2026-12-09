@@ -76,7 +76,6 @@ export function createEmptyRoundState(roundNum) {
     platoStartOfRound: 0,
     // 阶段1：夜晚
     nightTargetId: null,
-    useSabotageToken: false,
     nightResolved: false,
     nightDeathPlayerId: null,
     nightResolutionSummary: '',
@@ -347,15 +346,14 @@ export function addPublicViruses(state, count) {
 
 /**
  * 阶段 1：夜晚暗杀结算
- * @param {Object} opts { targetId: number|null, useSabotageToken: boolean }
+ * @param {Object} opts { targetId: number|null }
  */
-export function resolveNightAssassination(state, opts) {
+export function resolveNightAssassination(state, opts = {}) {
   const next = cloneState(state);
   const rs = next.roundState;
 
   if (next.round === 1) {
     rs.nightTargetId = null;
-    rs.useSabotageToken = false;
     rs.nightResolved = true;
     rs.nightDeathPlayerId = null;
     rs.nightResolutionSummary = '第 1 轮为首夜，根据规则不可发动暗杀，平安夜。';
@@ -364,9 +362,7 @@ export function resolveNightAssassination(state, opts) {
   }
 
   const targetId = opts.targetId ? Number(opts.targetId) : null;
-  const useSabotage = Boolean(opts.useSabotageToken);
   rs.nightTargetId = targetId;
-  rs.useSabotageToken = useSabotage;
 
   if (!targetId) {
     rs.nightResolved = true;
@@ -391,8 +387,6 @@ export function resolveNightAssassination(state, opts) {
   if (tokenCount === 1) {
     if (target.statuses.shortCircuit) {
       reasons.push('目标在上一轮军事区大失败触发【防御系统短路】，防御令牌无法生效');
-    } else if (useSabotage) {
-      reasons.push('自由卫队使用【破坏令牌】抵消了目标的 1 枚防御令牌');
     } else {
       effectiveTokenShield = true;
       reasons.push('目标受到 1 枚【防御令牌】有效保护');
@@ -406,7 +400,7 @@ export function resolveNightAssassination(state, opts) {
   const hasSpecialProtection = specialProtections.length > 0;
   if (hasSpecialProtection) {
     const names = specialProtections.map((s) => s.skillName).join('、');
-    reasons.push(`目标受到特殊技能【${names}】保护（破坏令牌与短路均无法取消）`);
+    reasons.push(`目标受到特殊技能【${names}】保护（防御系统短路无法取消）`);
   }
 
   const saved = effectiveTokenShield || hasSpecialProtection;

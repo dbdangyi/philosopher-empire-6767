@@ -7,6 +7,7 @@ import {
   PLAYER_PRESETS,
   CHARACTERS,
   LOCATIONS,
+  PUBLIC_MISSIONS,
   PHILOSOPHY_GLOSSARY,
   PHASE_GUIDES,
 } from './data.js';
@@ -43,10 +44,33 @@ let historyStack = [];
 let privacyMode = false;
 let scriptCollapsed = false;
 
+function sanitizeLoadedState(st) {
+  if (!st || typeof st !== 'object') return createInitialState();
+  // 强制同步为最新 5 张标准公共任务，清理旧存档中的随机事件与扩展预设残留
+  st.customMissions = cloneState(PUBLIC_MISSIONS);
+  delete st.customEvents;
+  if (!st.publicPool) {
+    st.publicPool = { fragmentsRemainder: 0, totalFragments: 0, totalViruses: 0 };
+  }
+  if (st.roundState) {
+    delete st.roundState.eventCard;
+    delete st.roundState.useSabotageToken;
+  }
+  if (Array.isArray(st.players)) {
+    st.players.forEach((p) => {
+      if (p.resources) {
+        delete p.resources.fragments;
+        delete p.resources.virus;
+      }
+    });
+  }
+  return st;
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STATE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) return sanitizeLoadedState(JSON.parse(raw));
   } catch {
     // ignore
   }
@@ -427,7 +451,7 @@ function renderNightPanel(container) {
       <button id="btn-first-night-dawn" class="btn btn-gold">☀️ 跳过首夜暗杀，进入第 1 轮黎明</button>
     `;
     document.getElementById('btn-first-night-dawn').onclick = () => {
-      let next = resolveNightAssassination(state, { targetId: null, useSabotageToken: false });
+      let next = resolveNightAssassination(state, { targetId: null });
       next = enterDawnPhase(next);
       commitState(next);
     };
@@ -467,12 +491,6 @@ function renderNightPanel(container) {
             ${alivePlayers.map((p) => `<option value="${p.id}">${p.seat}号 ${p.name}（${p.zhName}）</option>`).join('')}
           </select>
         </div>
-        <div class="form-field" style="justify-content:flex-end;">
-          <label style="display:flex;align-items:center;gap:0.45rem;cursor:pointer;">
-            <input type="checkbox" id="night-sabotage" />
-            <span>使用「破坏令牌」（可抵消 1 枚防御令牌，不抵消 Putnam 技能）</span>
-          </label>
-        </div>
       </div>
       <button id="btn-resolve-night" class="btn btn-primary">⚔️ 结算夜晚暗杀</button>
     ` : `
@@ -497,8 +515,7 @@ function renderNightPanel(container) {
     document.getElementById('btn-resolve-night').onclick = () => {
       try {
         const targetId = document.getElementById('night-target').value || null;
-        const useSabotageToken = document.getElementById('night-sabotage').checked;
-        commitState(resolveNightAssassination(state, { targetId, useSabotageToken }));
+        commitState(resolveNightAssassination(state, { targetId }));
       } catch (err) {
         alert(err.message);
       }
@@ -708,7 +725,7 @@ function renderResourcePanel(container) {
 
       <div class="action-subbox">
         <h4>2. 证据查验（消耗 2 份证据）与自由卫队刺探派系</h4>
-        <div id="res-checks-list"></div>
+        <div id="res-checks-list"><p class="muted checks-empty-hint">暂无查验或刺探申请，点击下方按钮按需添加。</p></div>
         <div class="btn-group" style="margin-top:0.5rem;">
           <button id="btn-add-ev-check" class="btn btn-outline btn-sm">+ 添加「2证据查验是否自由卫队」</button>
           <button id="btn-add-probe" class="btn btn-outline btn-sm">+ 添加自由卫队「刺探派系」</button>
@@ -825,25 +842,51 @@ function renderResourcePanel(container) {
     const checksList = document.getElementById('res-checks-list');
     const aliveOpts = alive.map((p) => `<option value="${p.id}">${p.seat}号 ${p.name}</option>`).join('');
 
+    function syncChecksEmptyHint() {
+      const hasRows = checksList.querySelector('.ev-check-row, .probe-row');
+      const existingHint = checksList.querySelector('.checks-empty-hint');
+      if (!hasRows && !existingHint) {
+        const p = document.createElement('p');
+        p.className = 'muted checks-empty-hint';
+        p.textContent = '暂无查验或刺探申请，点击下方按钮按需添加。';
+        checksList.appendChild(p);
+      } else if (hasRows && existingHint) {
+        existingHint.remove();
+      }
+    }
+
+    function bindRowDelete(row) {
+      row.querySelector('.btn-remove-check-row').onclick = () => {
+        row.remove();
+        syncChecksEmptyHint();
+      };
+    }
+
     document.getElementById('btn-add-ev-check').onclick = () => {
       const row = document.createElement('div');
-      row.className = 'form-grid ev-check-row';
+      row.className = 'check-item-row ev-check-row';
       row.innerHTML = `
         <div class="form-field"><label>申请人（需≥2证据）</label><select class="ev-req">${aliveOpts}</select></div>
         <div class="form-field"><label>查验目标</label><select class="ev-tgt">${aliveOpts}</select></div>
+        <button type="button" class="btn btn-danger btn-sm btn-remove-check-row">✕ 删除</button>
       `;
       checksList.appendChild(row);
+      bindRowDelete(row);
+      syncChecksEmptyHint();
     };
 
     document.getElementById('btn-add-probe').onclick = () => {
       const row = document.createElement('div');
-      row.className = 'form-grid probe-row';
+      row.className = 'check-item-row probe-row';
       row.innerHTML = `
         <div class="form-field"><label>刺探者（自由卫队）</label><select class="pr-req">${aliveOpts}</select></div>
         <div class="form-field"><label>目标 A</label><select class="pr-t1">${aliveOpts}</select></div>
         <div class="form-field"><label>目标 B</label><select class="pr-t2">${aliveOpts}</select></div>
+        <button type="button" class="btn btn-danger btn-sm btn-remove-check-row">✕ 删除</button>
       `;
       checksList.appendChild(row);
+      bindRowDelete(row);
+      syncChecksEmptyHint();
     };
 
     document.getElementById('btn-resolve-resource').onclick = () => {
@@ -1103,14 +1146,14 @@ function renderStaticReferenceTabs() {
   // 人物图鉴
   renderCharacterCodex('all');
 
-  // 公共任务图鉴
-  document.getElementById('codex-missions').innerHTML = state.customMissions
+  // 公共任务图鉴（5 张标准任务）
+  document.getElementById('codex-missions').innerHTML = PUBLIC_MISSIONS
     .map(
       (m) => `
       <div class="codex-item">
         <div style="display:flex;justify-content:space-between;">
           <strong>${m.zhTitle} (${m.title})</strong>
-          ${m.isCustomPreset ? '<span class="tag">可扩展预设</span>' : '<span class="tag tag-gold">标准卡</span>'}
+          <span class="tag tag-gold">标准卡</span>
         </div>
         <div class="muted">条件：${m.conditionText}</div>
         <div>奖励：${m.rewardText}</div>

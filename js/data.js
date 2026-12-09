@@ -133,7 +133,7 @@ export const CHARACTERS = [
     faction: 'property',
     skillName: 'Functional Protection（功能性保护）',
     skillPhase: 'RESOURCE',
-    skillDesc: '每局一次，在资源结算阶段，你可以指定一名存活玩家作为保护对象。若该玩家当晚成为暗杀目标，暗杀失败。（不受破坏令牌抵消，也不受防御系统短路影响）',
+    skillDesc: '每局一次，在资源结算阶段，你可以指定一名存活玩家作为保护对象。若该玩家当晚成为暗杀目标，暗杀失败。（不受防御系统短路影响）',
     philosophyNote: '功能主义（Functionalism）代表人物，以「小儿麻痹症例证」反驳逻辑行为主义，强调心理状态由输入、交互与输出的功能定义。',
     isOptional: false,
   },
@@ -316,7 +316,7 @@ export const LOCATIONS = {
   },
 };
 
-// 8 张公共任务牌（5张规则书原文 + 3张可扩展预设，支持GM现场编辑）
+// 5 张标准公共任务牌
 export const PUBLIC_MISSIONS = [
   {
     id: 'restore_mainframe',
@@ -325,7 +325,6 @@ export const PUBLIC_MISSIONS = [
     conditionText: '本轮累计获得 ≥ ⌊n/2⌋ + 1 份「数据碎片」',
     rewardText: 'Plato 复活进度额外 +1 点',
     type: 'auto_fragments',
-    isCustomPreset: false,
   },
   {
     id: 'recover_files',
@@ -334,7 +333,6 @@ export const PUBLIC_MISSIONS = [
     conditionText: '本轮至少 ⌊n/2⌋ + 1 名玩家成功探索「档案馆」',
     rewardText: 'GM 公开播报当前场上存活的三大派别各自人数',
     type: 'auto_archives_success',
-    isCustomPreset: false,
   },
   {
     id: 'emergency_decree',
@@ -343,7 +341,6 @@ export const PUBLIC_MISSIONS = [
     conditionText: '本轮至少 ⌊n/2⌋ + 1 名玩家在探索阶段选择前往「军事区」',
     rewardText: '触发【紧急法令】：本轮议会处决需获得超过半数有效票数，避免误杀',
     type: 'auto_military_visit',
-    isCustomPreset: false,
   },
   {
     id: 'political_amnesty',
@@ -352,7 +349,6 @@ export const PUBLIC_MISSIONS = [
     conditionText: '本轮 Plato 复活进度净提升 ≥ 2 点',
     rewardText: '触发【政治赦免】：本轮得票最高者免于被处决（平票除外）',
     type: 'auto_plato_delta',
-    isCustomPreset: false,
   },
   {
     id: 'media_blackout',
@@ -361,34 +357,6 @@ export const PUBLIC_MISSIONS = [
     conditionText: '自由卫队成员本轮在「实验室」探索成功达到 ≥ 2 次',
     rewardText: '触发【新闻封锁】：禁止全场在议会交流本轮探索情报',
     type: 'auto_phys_lab',
-    isCustomPreset: false,
-  },
-  {
-    id: 'preset_6',
-    title: 'Stabilize Neural Link',
-    zhTitle: '稳固神经链路（预设扩展卡 6）',
-    conditionText: '本轮至少 ⌊n/2⌋ + 1 名玩家前往「实验室」且无大失败',
-    rewardText: '本轮所有探索实验室成功的玩家额外获得 1 份基础资源（GM可编辑）',
-    type: 'manual',
-    isCustomPreset: true,
-  },
-  {
-    id: 'preset_7',
-    title: 'Senate Audit Protocol',
-    zhTitle: '元老院审计协议（预设扩展卡 7）',
-    conditionText: '本轮玩家共消耗至少 4 份「证据」进行身份查验',
-    rewardText: 'GM 公布本轮是否至少有一名自由卫队成员被查验过（GM可编辑）',
-    type: 'manual',
-    isCustomPreset: true,
-  },
-  {
-    id: 'preset_8',
-    title: 'Cybernetic Fortification',
-    zhTitle: '赛博防线加固（预设扩展卡 8）',
-    conditionText: '本轮至少 2 名玩家在「军事区」探索成功',
-    rewardText: '下一夜自由卫队的破坏令牌失效一次（GM可编辑）',
-    type: 'manual',
-    isCustomPreset: true,
   },
 ];
 
@@ -431,11 +399,11 @@ export const PHASE_GUIDES = {
   NIGHT: {
     title: '阶段 1 · 夜晚暗杀',
     subtitle: '自由卫队秘密行动与保护结算',
-    script: '「夜幕降临，中枢会议休会，请所有玩家闭眼。……请自由卫队睁眼，用无声手势商议今晚是否使用破坏令牌，并确认一名暗杀目标（第 1 轮不可暗杀）。……确认完毕，请自由卫队闭眼。」',
+    script: '「夜幕降临，中枢会议休会，请所有玩家闭眼。……请自由卫队睁眼，用无声手势商议并确认一名暗杀目标（第 1 轮不可暗杀）。……确认完毕，请自由卫队闭眼。」',
     checklist: [
       '【首夜禁刀】第 1 轮夜晚不可暗杀，直接推进至黎明阶段。',
       '自由卫队可暗杀任意存活玩家（规则允许刀自己人）。',
-      '结算优先级提醒：先判定「防御系统短路」（军事区大失败），再判定「防御令牌」（同目标 ≥2 枚直接过载失效！），「破坏令牌」仅能抵消 1 枚有效防御令牌，绝不能抵消 Putnam【Functional Protection】等特殊保护技能。',
+      '结算优先级提醒：先判定「防御系统短路」（军事区大失败），再判定「防御令牌」（同目标 ≥2 枚直接过载失效！）；Putnam【Functional Protection】等特殊保护技能不受短路影响。',
       '若目标当晚被淘汰且角色为 Eccles（且未处于实验室辐射状态），需唤醒或私下让 Eccles 发动【意识震荡】指定一名当晚参与暗杀的自由卫队下轮禁赛。',
     ],
   },
