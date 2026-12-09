@@ -126,6 +126,11 @@ function renderTopBar() {
   document.getElementById('hud-plato').textContent = `${state.platoProgress} / ${state.platoTarget}`;
   const pct = state.platoTarget > 0 ? Math.min(100, Math.round((state.platoProgress / state.platoTarget) * 100)) : 0;
   document.getElementById('hud-plato-bar').style.width = `${pct}%`;
+  const poolRemEl = document.getElementById('hud-pool-rem');
+  if (poolRemEl) {
+    const rem = state.publicPool?.fragmentsRemainder || 0;
+    poolRemEl.textContent = `公共池余留碎片: ${rem}/2`;
+  }
 
   const sub = state.players.filter((p) => p.alive && p.faction === 'substance').length;
   const prop = state.players.filter((p) => p.alive && p.faction === 'property').length;
@@ -478,7 +483,7 @@ function renderNightPanel(container) {
           <p class="muted">选择一名当晚参与暗杀的自由卫队成员，使其在下一轮无法参加探索和投票：</p>
           <div class="form-grid">
             <select id="eccles-target">
-              ${alivePhys.map((p) => `<option value="${p.id}">${p.seat}号 ${p.name}（${p.zhName}）</option>`).join('')}
+              ${alivePhys.map((p) => `<option value="${p.id}" ${rs.ecclesPretargetId === p.id ? 'selected' : ''}>${p.seat}号 ${p.name}（${p.zhName}）</option>`).join('')}
             </select>
             <button id="btn-eccles-shock" class="btn btn-danger">⚡ 确认震荡该自由卫队</button>
           </div>
@@ -561,15 +566,14 @@ function renderDawnPanel(container) {
 function renderExplorePanel(container) {
   const rs = state.roundState;
   const alive = state.players.filter((p) => p.alive);
-  const smartPlayer = alive.find((p) => p.characterId === 'smart' && !p.skillUsed && !p.statuses.shocked);
-  const searlePlayer = alive.find((p) => p.characterId === 'searle' && !p.skillUsed && !p.statuses.shocked);
-  const descartesPlayer = alive.find((p) => p.characterId === 'descartes' && !p.skillUsed && !p.statuses.shocked && !p.statuses.radiated);
-  const senateTargets = alive.filter((p) => p.faction !== 'physicalism');
 
   container.innerHTML = `
     <h2>🗺️ 第 ${state.round} 轮 · 阶段 3A 地点探索</h2>
 
     ${!rs.exploreResolved ? `
+      <div class="alert-ok">
+        <strong>规则提示：</strong>实验室产出的「数据碎片」与「病毒」将直接进入公共池并自动折算 Plato 进度（个人仅持有证据与防御令牌）。所有角色特殊技能统一在下一阶段 <strong>3B · 特殊技能申请</strong> 集中处理。
+      </div>
       <div class="form-grid">
         <div class="form-field">
           <label>公共 D20 骰子点数（1–20）</label>
@@ -578,15 +582,6 @@ function renderExplorePanel(container) {
             <button id="btn-exp-rand" class="btn btn-outline btn-sm">🎲 投掷 D20</button>
           </div>
         </div>
-        ${smartPlayer ? `
-          <div class="form-field">
-            <label>Smart 发动【同一论】复制元老院目标（每局一次）</label>
-            <select id="exp-smart-target">
-              <option value="">本轮不使用</option>
-              ${senateTargets.map((t) => `<option value="${t.id}">${t.seat}号 ${t.name}（${t.zhName}）</option>`).join('')}
-            </select>
-          </div>
-        ` : ''}
       </div>
 
       <div class="action-subbox">
@@ -613,24 +608,9 @@ function renderExplorePanel(container) {
         </table>
       </div>
 
-      <div class="action-subbox">
-        <h4>✨ 本阶段可用主动技能</h4>
-        ${searlePlayer ? `
-          <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.45rem;cursor:pointer;">
-            <input type="checkbox" id="exp-use-searle" />
-            <span>Searle（${searlePlayer.seat}号）若在实验室失败/大失败，发动【Chinese Room】强行改为成功</span>
-          </label>` : ''}
-        ${descartesPlayer ? `
-          <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
-            <input type="checkbox" id="exp-use-descartes" />
-            <span>Descartes（${descartesPlayer.seat}号）公开亮出身份发动【Cogito Ergo Sum】（直接 +2 碎片且 Plato +1）</span>
-          </label>` : ''}
-        ${!searlePlayer && !descartesPlayer ? '<span class="muted">本轮无探索阶段可发动的主动技能。</span>' : ''}
-      </div>
-
       <button id="btn-resolve-explore" class="btn btn-primary">⚡ 一键结算全部探索结果 & 生成【附4】</button>
     ` : `
-      <div class="alert-ok">公共 D20 = <strong>${rs.exploreRoll}</strong> · 探索结果已自动计入各玩家资源与状态。</div>
+      <div class="alert-ok">公共 D20 = <strong>${rs.exploreRoll}</strong> · 探索结果已自动计入公共池与各玩家证据/防御令牌。</div>
       <div class="action-subbox">
         <h4>📋 【附 4 · 探索表】信封返还结果清单（GM 私下抄录返还）</h4>
         <table class="data-table compact">
@@ -649,7 +629,7 @@ function renderExplorePanel(container) {
           </tbody>
         </table>
       </div>
-      <button id="btn-to-resource" class="btn btn-gold">📦 进入阶段 3B · 资源提交与技能结算</button>
+      <button id="btn-to-resource" class="btn btn-gold">📦 进入阶段 3B · 资源申请与特殊技能集中结算</button>
     `}
   `;
 
@@ -664,17 +644,8 @@ function renderExplorePanel(container) {
         document.querySelectorAll('.exp-choice').forEach((sel) => {
           choices[sel.dataset.pid] = sel.value;
         });
-        const smartEl = document.getElementById('exp-smart-target');
-        const searleEl = document.getElementById('exp-use-searle');
-        const descEl = document.getElementById('exp-use-descartes');
 
-        commitState(resolveExploration(state, {
-          roll,
-          choices,
-          smartTargetId: smartEl ? smartEl.value || null : null,
-          useSearle: searleEl ? searleEl.checked : false,
-          useDescartes: descEl ? descEl.checked : false,
-        }));
+        commitState(resolveExploration(state, { roll, choices }));
       } catch (err) {
         alert(err.message);
       }
@@ -687,24 +658,42 @@ function renderExplorePanel(container) {
 function renderResourcePanel(container) {
   const rs = state.roundState;
   const alive = state.players.filter((p) => p.alive);
-  const putnam = alive.find((p) => p.characterId === 'putnam' && !p.skillUsed && !p.statuses.radiated);
-  const jackson = alive.find((p) => p.characterId === 'jackson' && !p.skillUsed && !p.statuses.radiated);
+  const senateTargets = alive.filter((p) => p.faction !== 'physicalism');
+
+  const searle = alive.find((p) => p.characterId === 'searle');
+  const searleExp = searle ? rs.exploreResults?.[searle.id] : null;
+  const searleCanTrigger = Boolean(
+    searle && !searle.skillUsed && !searle.statuses.shocked && searleExp?.location === 'laboratory' && (searleExp.outcome === 'fail' || searleExp.outcome === 'crit_fail')
+  );
+
+  const descartes = alive.find((p) => p.characterId === 'descartes');
+  const smart = alive.find((p) => p.characterId === 'smart');
+  const putnam = alive.find((p) => p.characterId === 'putnam');
+  const jackson = alive.find((p) => p.characterId === 'jackson');
+  const eccles = alive.find((p) => p.characterId === 'eccles');
+  const superSpartan = alive.find((p) => p.characterId === 'super_spartan');
+
+  const statusTag = (p) => {
+    if (!p) return '';
+    if (p.statuses.shocked) return '<span class="status-chip">💫 震荡禁赛</span>';
+    if (p.statuses.radiated) return '<span class="status-chip">☢️ 辐射禁技</span>';
+    if (p.skillUsed) return '<span class="tag">本局已用</span>';
+    return '<span class="tag tag-gold">可用</span>';
+  };
 
   container.innerHTML = `
-    <h2>📦 第 ${state.round} 轮 · 阶段 3B 资源提交与技能结算</h2>
+    <h2>📦 第 ${state.round} 轮 · 阶段 3B 资源申请与特殊技能集中结算</h2>
 
     ${!rs.resourceResolved ? `
       <div class="action-subbox">
-        <h4>1. 碎片 / 病毒提交 & 防御令牌使用</h4>
+        <h4>1. 防御令牌保护申请（个人仅持有证据与防御令牌，碎片与病毒已直接入公共池）</h4>
         <table class="data-table compact">
-          <thead><tr><th>玩家</th><th>持有碎片/病毒/证据/防御</th><th>提交碎片(2的倍数)</th><th>提交病毒</th><th>使用1枚防御令牌保护谁</th></tr></thead>
+          <thead><tr><th>玩家</th><th>持有证据 / 防御令牌</th><th>使用 1 枚防御令牌保护谁</th></tr></thead>
           <tbody>
             ${alive.map((p) => `
               <tr>
                 <td>${p.seat}号 ${p.name}</td>
-                <td>🧩${p.resources.fragments} 🦠${p.resources.virus} 🔍${p.resources.evidence} 🛡️${p.resources.defense}</td>
-                <td><input type="number" class="res-frag" data-pid="${p.id}" min="0" max="${p.resources.fragments}" step="2" value="0" style="width:65px;" ${p.resources.fragments < 2 ? 'disabled' : ''} /></td>
-                <td><input type="number" class="res-vir" data-pid="${p.id}" min="0" max="${p.resources.virus}" value="0" style="width:65px;" ${p.resources.virus < 1 ? 'disabled' : ''} /></td>
+                <td>🔍 证据 ${p.resources.evidence} &nbsp;|&nbsp; 🛡️ 防御 ${p.resources.defense}</td>
                 <td>
                   <select class="res-def-target" data-pid="${p.id}" ${p.resources.defense < 1 ? 'disabled' : ''}>
                     <option value="">不使用</option>
@@ -726,42 +715,107 @@ function renderResourcePanel(container) {
         </div>
       </div>
 
-      <div class="action-subbox">
-        <h4>3. 特殊技能申请（Putnam / Jackson）</h4>
-        <div class="form-grid">
+      <div class="action-subbox privacy-secret">
+        <h4>3. 全角色特殊技能集中申请</h4>
+        <div class="stack-list">
+          ${searle ? `
+            <div class="codex-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>Searle（${searle.seat}号）· Chinese Room（中文房间）</strong>
+                ${statusTag(searle)}
+              </div>
+              <label style="display:flex;align-items:center;gap:0.45rem;margin-top:0.25rem;cursor:pointer;">
+                <input type="checkbox" id="skill-searle" ${searleCanTrigger ? '' : 'disabled'} />
+                <span>${searleCanTrigger ? '本轮实验室失败/大失败，发动【中文房间】重置为成功（+1 碎片入公共池）' : '当前不可发动（需本轮探索实验室失败或大失败且未使用过）'}</span>
+              </label>
+            </div>` : ''}
+
+          ${descartes ? `
+            <div class="codex-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>Descartes（${descartes.seat}号）· Cogito Ergo Sum（我思故我在）</strong>
+                ${statusTag(descartes)}
+              </div>
+              <label style="display:flex;align-items:center;gap:0.45rem;margin-top:0.25rem;cursor:pointer;">
+                <input type="checkbox" id="skill-descartes" ${!descartes.skillUsed && !descartes.statuses.shocked && !descartes.statuses.radiated ? '' : 'disabled'} />
+                <span>公开亮出身份发动：向公共池注入 2 份碎片（+1），并使 Plato 进度额外 +1</span>
+              </label>
+            </div>` : ''}
+
+          ${smart ? `
+            <div class="codex-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>Smart（${smart.seat}号）· Identity Theory（同一论）</strong>
+                ${statusTag(smart)}
+              </div>
+              <select id="skill-smart-target" ${!smart.skillUsed && !smart.statuses.shocked && !smart.statuses.radiated ? '' : 'disabled'}>
+                <option value="">本轮不使用</option>
+                ${senateTargets.map((t) => `<option value="${t.id}">${t.seat}号 ${t.name}（${t.zhName}）</option>`).join('')}
+              </select>
+            </div>` : ''}
+
           ${putnam ? `
-            <div class="form-field">
-              <label>Putnam（${putnam.seat}号）Functional Protection 保护目标</label>
-              <select id="res-putnam-target">
+            <div class="codex-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>Putnam（${putnam.seat}号）· Functional Protection（功能性保护）</strong>
+                ${statusTag(putnam)}
+              </div>
+              <select id="res-putnam-target" ${!putnam.skillUsed && !putnam.statuses.shocked && !putnam.statuses.radiated ? '' : 'disabled'}>
                 <option value="">本轮不使用</option>
                 ${alive.map((t) => `<option value="${t.id}">${t.seat}号 ${t.name}</option>`).join('')}
               </select>
             </div>` : ''}
+
           ${jackson ? `
-            <div class="form-field">
-              <label>Jackson（${jackson.seat}号）Knowledge Argument 查验真实派别</label>
-              <select id="res-jackson-target">
+            <div class="codex-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>Jackson（${jackson.seat}号）· Knowledge Argument（知识论证）</strong>
+                ${statusTag(jackson)}
+              </div>
+              <select id="res-jackson-target" ${!jackson.skillUsed && !jackson.statuses.shocked && !jackson.statuses.radiated ? '' : 'disabled'}>
                 <option value="">本轮不使用</option>
                 ${alive.map((t) => `<option value="${t.id}">${t.seat}号 ${t.name}</option>`).join('')}
               </select>
             </div>` : ''}
+
+          ${eccles ? `
+            <div class="codex-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>Eccles（${eccles.seat}号）· Consciousness Shock（意识震荡预登记）</strong>
+                ${statusTag(eccles)}
+              </div>
+              <select id="skill-eccles-preset" ${!eccles.skillUsed && !eccles.statuses.radiated ? '' : 'disabled'}>
+                <option value="">暂不预登记（若今晚遇害可在夜晚阶段现场指定）</option>
+                ${alive.map((t) => `<option value="${t.id}" ${rs.ecclesPretargetId === t.id ? 'selected' : ''}>预登记怀疑目标：${t.seat}号 ${t.name}</option>`).join('')}
+              </select>
+            </div>` : ''}
+
+          ${superSpartan ? `
+            <div class="codex-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>The Super-Spartan（${superSpartan.seat}号）· 首次防查验护盾（被动）</strong>
+                <span class="tag ${superSpartan.superSpartanShieldAvailable ? 'tag-gold' : ''}">${superSpartan.superSpartanShieldAvailable ? '待触发' : '已消耗'}</span>
+              </div>
+              <span class="muted">当上方「2证据查验」首次命中时自动返回错误答复；不免疫 Jackson 技能。</span>
+            </div>` : ''}
+
+          ${!searle && !descartes && !smart && !putnam && !jackson && !eccles && !superSpartan ? '<span class="muted">本局存活成员中无特殊技能角色。</span>' : ''}
         </div>
-        ${!putnam && !jackson ? '<span class="muted">本轮无可用特殊资源技能。</span>' : ''}
       </div>
 
-      <button id="btn-resolve-resource" class="btn btn-primary">⚡ 结算资源、公共任务与生成【附3 返还单】</button>
+      <button id="btn-resolve-resource" class="btn btn-primary">⚡ 结算资源、特殊技能、公共任务与生成【附3】</button>
     ` : `
-      <div class="alert-ok">资源与公共任务已结算完成！${rs.missionOutcomeText || ''}</div>
+      <div class="alert-ok">资源、特殊技能与公共任务已结算完成！${rs.missionOutcomeText || ''}</div>
       ${rs.missionTriggered && rs.mission?.type === 'manual' && !rs.missionCompleted ? `
         <div style="margin-bottom:0.85rem;">
           <button id="btn-manual-mission-ok" class="btn btn-outline btn-sm">✅ 手动判定该扩展公共任务达成</button>
         </div>
       ` : ''}
       <div class="action-subbox">
-        <h4>📋 【附 3 · 资源申请表】调查结果返还清单（私密填写返还玩家）</h4>
+        <h4>📋 【附 3 · 资源申请表】调查与技能结果返还清单（私密填写返还玩家）</h4>
         ${rs.resourceSlips.length ? `
           <ul>${rs.resourceSlips.map((s) => `<li><strong>${s.seat}号 ${s.name}</strong> [${s.type}]：${s.result}</li>`).join('')}</ul>
-        ` : '<p class="muted">本轮无调查类结果需要返还。</p>'}
+        ` : '<p class="muted">本轮无调查或技能返还条目。</p>'}
       </div>
       <button id="btn-to-council" class="btn btn-gold">🏛️ 进入阶段 4 · 议会讨论与处决投票</button>
     `}
@@ -794,12 +848,6 @@ function renderResourcePanel(container) {
 
     document.getElementById('btn-resolve-resource').onclick = () => {
       try {
-        const submissions = alive.map((p) => ({
-          playerId: p.id,
-          fragmentsToSubmit: Number(document.querySelector(`.res-frag[data-pid="${p.id}"]`)?.value || 0),
-          virusToSubmit: Number(document.querySelector(`.res-vir[data-pid="${p.id}"]`)?.value || 0),
-        }));
-
         const defenseTokens = [];
         document.querySelectorAll('.res-def-target').forEach((sel) => {
           if (sel.value) defenseTokens.push({ providerId: Number(sel.dataset.pid), targetId: Number(sel.value) });
@@ -817,6 +865,18 @@ function renderResourcePanel(container) {
         }));
 
         const skillActions = [];
+        const searleEl = document.getElementById('skill-searle');
+        if (searleEl && searleEl.checked && searle) {
+          skillActions.push({ sourceId: searle.id, skillType: 'searle' });
+        }
+        const descEl = document.getElementById('skill-descartes');
+        if (descEl && descEl.checked && descartes) {
+          skillActions.push({ sourceId: descartes.id, skillType: 'descartes' });
+        }
+        const smartEl = document.getElementById('skill-smart-target');
+        if (smartEl && smartEl.value && smart) {
+          skillActions.push({ sourceId: smart.id, targetId: Number(smartEl.value), skillType: 'smart' });
+        }
         const putEl = document.getElementById('res-putnam-target');
         if (putEl && putEl.value && putnam) {
           skillActions.push({ sourceId: putnam.id, targetId: Number(putEl.value), skillType: 'putnam' });
@@ -825,9 +885,12 @@ function renderResourcePanel(container) {
         if (jacEl && jacEl.value && jackson) {
           skillActions.push({ sourceId: jackson.id, targetId: Number(jacEl.value), skillType: 'jackson' });
         }
+        const eccEl = document.getElementById('skill-eccles-preset');
+        if (eccEl && eccEl.value && eccles) {
+          skillActions.push({ sourceId: eccles.id, targetId: Number(eccEl.value), skillType: 'eccles_preset' });
+        }
 
         commitState(resolveResourcePhase(state, {
-          submissions,
           evidenceChecks,
           factionProbes,
           defenseTokens,
@@ -941,8 +1004,6 @@ function renderRoster() {
               ${statuses.map((s) => `<span class="status-chip">${s}</span>`).join('')}
             </div>
             <div class="player-res-line privacy-secret">
-              <span>🧩 碎片 ${p.resources.fragments}</span>
-              <span>🦠 病毒 ${p.resources.virus}</span>
               <span>🔍 证据 ${p.resources.evidence}</span>
               <span>🛡️ 防御 ${p.resources.defense}</span>
               <span>✨ 技能: ${p.skillUsed ? '已用' : '可用'}</span>
@@ -978,14 +1039,6 @@ function openPlayerModal(playerId) {
         </select>
       </div>
       <div class="form-field">
-        <label>数据碎片</label>
-        <input type="number" id="m-frag" min="0" value="${p.resources.fragments}" />
-      </div>
-      <div class="form-field">
-        <label>病毒</label>
-        <input type="number" id="m-vir" min="0" value="${p.resources.virus}" />
-      </div>
-      <div class="form-field">
         <label>证据</label>
         <input type="number" id="m-ev" min="0" value="${p.resources.evidence}" />
       </div>
@@ -1009,8 +1062,6 @@ function openPlayerModal(playerId) {
     const target = next.players.find((x) => x.id === playerId);
     target.name = document.getElementById('m-name').value.trim() || target.name;
     target.alive = document.getElementById('m-alive').value === 'true';
-    target.resources.fragments = Math.max(0, Number(document.getElementById('m-frag').value) || 0);
-    target.resources.virus = Math.max(0, Number(document.getElementById('m-vir').value) || 0);
     target.resources.evidence = Math.max(0, Number(document.getElementById('m-ev').value) || 0);
     target.resources.defense = Math.max(0, Number(document.getElementById('m-def').value) || 0);
     target.skillUsed = document.getElementById('m-skill-used').checked;

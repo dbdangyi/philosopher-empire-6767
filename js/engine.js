@@ -49,6 +49,11 @@ export function createInitialState() {
     phase: 'SETUP',
     platoProgress: 0,
     platoTarget: 10,
+    publicPool: {
+      fragmentsRemainder: 0, // 公共池余留碎片（0 或 1，满 2 份自动折算 +1 Plato 进度）
+      totalFragments: 0,
+      totalViruses: 0,
+    },
     players: [],
     // 当轮临时状态
     roundState: createEmptyRoundState(0),
@@ -84,16 +89,17 @@ export function createEmptyRoundState(roundNum) {
     missionCompleted: false,
     missionOutcomeText: '',
     // 阶段3A：探索
-    smartTargetId: null, // Smart 指定的元老院目标
-    smartSkillUsedThisRound: false,
-    descartesUsedThisRound: false,
     exploreRoll: null,
     exploreChoices: {}, // { [playerId]: 'archives' | 'laboratory' | 'military' }
-    searleOverrideUsed: false,
     exploreResolved: false,
-    exploreResults: {}, // { [playerId]: { location, roll, outcome, summary, rewardText, deltaPlato } }
-    // 阶段3B：资源与保护
-    pendingProtectionIds: {}, // { [targetPlayerId]: count } 本轮在3B提交的防御令牌计数（供下一轮/今晚夜刀使用）
+    exploreResults: {}, // { [playerId]: { location, roll, outcome, summary, rewardText, labLeakSubtracted } }
+    // 阶段3B：资源与全角色特殊技能集中申请
+    searleOverrideUsed: false,
+    descartesUsedThisRound: false,
+    smartSkillUsedThisRound: false,
+    smartTargetId: null,
+    ecclesPretargetId: null, // Eccles 在3B预指定的怀疑目标
+    pendingProtectionIds: {}, // { [targetPlayerId]: count } 本轮在3B提交的防御令牌计数
     pendingSpecialProtections: [], // [{ sourcePlayerId, targetPlayerId, skillName }]
     resourceResolved: false,
     resourceSlips: [], // 【附3】返还清单
@@ -182,8 +188,6 @@ export function setupGame(state, opts) {
     alive: true,
     revealed: false,
     resources: {
-      fragments: 0,
-      virus: 0,
       evidence: 0,
       defense: 0,
     },
@@ -297,13 +301,48 @@ export function eliminatePlayer(state, playerId, causeLabel) {
   const p = state.players.find((item) => item.id === playerId);
   if (!p || !p.alive) return null;
   p.alive = false;
-  p.resources = { fragments: 0, virus: 0, evidence: 0, defense: 0 };
+  p.resources = { evidence: 0, defense: 0 };
   addLog(
     state,
     `${p.seat}号 ${p.name}（${p.zhName}）因【${causeLabel}】被淘汰出局，未使用个人资源已作废（身份不公开）。`,
     `${p.seat}号 ${p.name} 已出局。`
   );
   return p;
+}
+
+/**
+ * 向公共池注入数据碎片（满 2 份自动折算 +1 Plato 进度，单数余留保留在 publicPool.fragmentsRemainder）
+ */
+export function addPublicFragments(state, count) {
+  if (!state.publicPool) {
+    state.publicPool = { fragmentsRemainder: 0, totalFragments: 0, totalViruses: 0 };
+  }
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (n === 0) return 0;
+  state.publicPool.totalFragments += n;
+  const total = state.publicPool.fragmentsRemainder + n;
+  const gained = Math.floor(total / 2);
+  state.publicPool.fragmentsRemainder = total % 2;
+  state.platoProgress += gained;
+  if (state.roundState?.roundStats) {
+    state.roundState.roundStats.fragmentsGained += n;
+  }
+  return gained;
+}
+
+/**
+ * 向公共池注入病毒（每 1 份使 Plato 进度 -1，最低为 0）
+ */
+export function addPublicViruses(state, count) {
+  if (!state.publicPool) {
+    state.publicPool = { fragmentsRemainder: 0, totalFragments: 0, totalViruses: 0 };
+  }
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (n === 0) return 0;
+  state.publicPool.totalViruses += n;
+  const before = state.platoProgress;
+  state.platoProgress = Math.max(0, state.platoProgress - n);
+  return before - state.platoProgress;
 }
 
 /**
@@ -493,14 +532,10 @@ export function classifyExploreRoll(locationId, roll) {
 }
 
 /**
- * 阶段 3A：批量结算所有存活玩家的探索结果
+ * 阶段 3A：批量结算所有存活玩家的探索结果（数据碎片与病毒直接入公共池；特殊技能统一留到 3B 处理）
  * @param {Object} opts
  * @param {number} opts.roll 公共 D20 点数 (1-20)
  * @param {Object} opts.choices { [playerId]: 'archives'|'laboratory'|'military' }
- * @param {boolean} [opts.useSearle] Searle 是否发动中文房间
- * @param {boolean} [opts.useDescartes] Descartes 是否公开身份发动我思故我在
- * @param {number|null} [opts.smartTargetId] Smart 发动同一论指定的元老院玩家 ID
- * @param {'virus'|'fragments'} [opts.smartLabRewardType] 若 Smart 复制实验室奖励，默认病毒
  */
 export function resolveExploration(state, opts) {
   const next = cloneState(state);
@@ -520,23 +555,6 @@ export function resolveExploration(state, opts) {
     physLabSuccessCount: 0,
     evidenceSpent: 0,
   };
-
-  // 先处理 Smart 的技能标记
-  const smartPlayer = next.players.find((p) => p.alive && p.characterId === 'smart');
-  let smartTargetId = opts.smartTargetId ? Number(opts.smartTargetId) : null;
-  if (smartTargetId && smartPlayer && !smartPlayer.skillUsed && !smartPlayer.statuses.shocked) {
-    const targetP = next.players.find((p) => p.id === smartTargetId && p.alive && p.faction !== 'physicalism');
-    if (!targetP) {
-      throw new Error('Smart 只能指定一名存活的元老院玩家作为同一论复制目标');
-    }
-    smartPlayer.skillUsed = true;
-    rs.smartTargetId = smartTargetId;
-    rs.smartSkillUsedThisRound = true;
-  } else {
-    smartTargetId = null;
-  }
-
-  let smartCopiedReward = null;
 
   for (const p of next.players) {
     if (!p.alive) continue;
@@ -558,29 +576,11 @@ export function resolveExploration(state, opts) {
       rs.roundStats.militaryVisitCount += 1;
     }
 
-    let outcome = classifyExploreRoll(locId, roll);
-    let searleTriggered = false;
-
-    // Searle 中文房间：探索实验室失败或大失败时强行重置为成功
-    if (
-      p.characterId === 'searle' &&
-      !p.skillUsed &&
-      locId === 'laboratory' &&
-      (outcome === 'fail' || outcome === 'crit_fail') &&
-      opts.useSearle
-    ) {
-      outcome = 'success';
-      p.skillUsed = true;
-      searleTriggered = true;
-      rs.searleOverrideUsed = true;
-    }
-
+    const outcome = classifyExploreRoll(locId, roll);
     const mult = outcome === 'crit_success' ? 2 : 1;
     let rewardText = '无奖励，安全返回';
-    let summary = `${LOCATIONS[locId].name} · ${outcomeLabel(outcome)}`;
-    if (searleTriggered) {
-      summary += '（Searle 发动【中文房间】重置为成功）';
-    }
+    const summary = `${LOCATIONS[locId].name} · ${outcomeLabel(outcome)}`;
+    let labLeakSubtracted = false;
 
     if (outcome === 'crit_fail') {
       if (locId === 'archives') {
@@ -593,7 +593,10 @@ export function resolveExploration(state, opts) {
           next.platoProgress += 1;
           rewardText = '【培养舱轻微泄漏】自由卫队大失败 → Plato 进度 +1，且陷入辐射（本轮/当晚禁用技能）';
         } else {
-          next.platoProgress = Math.max(0, next.platoProgress - 1);
+          if (next.platoProgress > 0) {
+            next.platoProgress -= 1;
+            labLeakSubtracted = true;
+          }
           rewardText = '【培养舱轻微泄漏】元老院大失败 → Plato 进度 -1，且陷入辐射（本轮/当晚禁用技能）';
         }
       } else if (locId === 'military') {
@@ -612,21 +615,16 @@ export function resolveExploration(state, opts) {
         }
       } else if (locId === 'laboratory') {
         if (p.faction === 'physicalism') {
-          p.resources.virus += 1 * mult;
+          addPublicViruses(next, 1 * mult);
           rs.roundStats.physLabSuccessCount += 1;
-          rewardText = `获得「病毒」×${mult}（当前 ${p.resources.virus}）`;
+          rewardText = `向公共池注入「病毒」×${mult}（Plato 进度即时扣减，当前 ${next.platoProgress}/${next.platoTarget}）`;
         } else {
-          p.resources.fragments += 1 * mult;
-          rs.roundStats.fragmentsGained += 1 * mult;
-          rewardText = `获得「数据碎片」×${mult}（当前 ${p.resources.fragments}）`;
+          const gained = addPublicFragments(next, 1 * mult);
+          rewardText = `向公共池注入「数据碎片」×${mult}（本轮折算 +${gained} 进度，当前余留 ${next.publicPool.fragmentsRemainder}/2）`;
         }
       } else if (locId === 'military') {
         p.resources.defense += 1 * mult;
         rewardText = `获得「防御令牌」×${mult}（当前 ${p.resources.defense}）`;
-      }
-
-      if (smartTargetId && p.id === smartTargetId) {
-        smartCopiedReward = locId;
       }
     }
 
@@ -636,48 +634,14 @@ export function resolveExploration(state, opts) {
       outcome,
       summary,
       rewardText,
+      labLeakSubtracted,
     };
-  }
-
-  // 结算 Smart 复制的基础奖励（不复制大成功双倍）
-  if (smartPlayer && smartCopiedReward) {
-    if (smartCopiedReward === 'archives') {
-      smartPlayer.resources.evidence += 1;
-      addLog(next, `Smart（${smartPlayer.seat}号）通过【Identity Theory】复制目标档案馆基础奖励：获得 1 次刺探/证据。`);
-    } else if (smartCopiedReward === 'military') {
-      smartPlayer.resources.defense += 1;
-      addLog(next, `Smart（${smartPlayer.seat}号）通过【Identity Theory】复制目标军事区基础奖励：获得 1 枚防御令牌。`);
-    } else if (smartCopiedReward === 'laboratory') {
-      const rewardKey = opts.smartLabRewardType === 'fragments' ? 'fragments' : 'virus';
-      smartPlayer.resources[rewardKey] += 1;
-      if (rewardKey === 'fragments') rs.roundStats.fragmentsGained += 1;
-      addLog(
-        next,
-        `Smart（${smartPlayer.seat}号）通过【Identity Theory】复制目标实验室基础奖励：获得 1 份${rewardKey === 'virus' ? '病毒' : '数据碎片'}。`
-      );
-    }
-  }
-
-  // 结算 Descartes【Cogito Ergo Sum】公开展示身份技能
-  const descartes = next.players.find((p) => p.alive && p.characterId === 'descartes');
-  if (opts.useDescartes && descartes && !descartes.skillUsed && !descartes.statuses.shocked && !descartes.statuses.radiated) {
-    descartes.skillUsed = true;
-    descartes.revealed = true;
-    descartes.resources.fragments += 2;
-    rs.roundStats.fragmentsGained += 2;
-    next.platoProgress += 1;
-    rs.descartesUsedThisRound = true;
-    addLog(
-      next,
-      `Descartes（${descartes.seat}号 ${descartes.name}）公开亮出身份发动【Cogito Ergo Sum】：获得 2 份数据碎片，且 Plato 进度额外 +1（当前 ${next.platoProgress}/${next.platoTarget}）！`,
-      `${descartes.seat}号 ${descartes.name} 公开身份为【Descartes】，使 Plato 进度额外 +1！`
-    );
   }
 
   rs.exploreResolved = true;
   addLog(
     next,
-    `第 ${next.round} 轮地点探索结算完成（公共 D20 = ${roll}）。`,
+    `第 ${next.round} 轮地点探索结算完成（公共 D20 = ${roll}，碎片/病毒已直接入公共池）。`,
     `第 ${next.round} 轮探索公共 D20 掷出 ${roll} 点。`
   );
   return syncWinner(next);
@@ -709,50 +673,28 @@ export function enterResourcePhase(state) {
 }
 
 /**
- * 阶段 3B：处理单个玩家或整轮的资源提交、证据查验、防御令牌保护、Putnam/Jackson 技能
+ * 阶段 3B：处理防御令牌、证据查验、刺探派系与全角色特殊技能集中申请
  * @param {Object} payload
- * @param {Array<{playerId:number, fragmentsToSubmit:number, virusToSubmit:number}>} payload.submissions
  * @param {Array<{requesterId:number, targetId:number}>} payload.evidenceChecks
  * @param {Array<{requesterId:number, target1Id:number, target2Id:number}>} payload.factionProbes 自由卫队刺探派系
  * @param {Array<{providerId:number, targetId:number}>} payload.defenseTokens
- * @param {Array<{sourceId:number, targetId:number, skillType:'putnam'|'jackson'|'custom_protect'}>} payload.skillActions
+ * @param {Array<{sourceId:number, targetId?:number, skillType:'searle'|'descartes'|'smart'|'putnam'|'jackson'|'eccles_preset'|'custom_protect', smartLabRewardType?:'virus'|'fragments'}>} payload.skillActions
  */
 export function resolveResourcePhase(state, payload) {
   const next = cloneState(state);
   const rs = next.roundState;
   const slips = [];
 
-  // 1. 数据碎片与病毒提交（每 2 份碎片 +1 进度；每 1 份病毒 -1 进度）
-  let totalFragmentsUsed = 0;
-  let totalVirusUsed = 0;
-  for (const sub of payload.submissions || []) {
-    const p = next.players.find((x) => x.id === Number(sub.playerId) && x.alive);
-    if (!p) continue;
-    const frag = Math.max(0, Math.floor(Number(sub.fragmentsToSubmit) || 0));
-    const vir = Math.max(0, Math.floor(Number(sub.virusToSubmit) || 0));
-
-    if (frag > 0) {
-      if (frag % 2 !== 0) throw new Error(`${p.seat}号提交的数据碎片必须为 2 的倍数`);
-      if (frag > p.resources.fragments) throw new Error(`${p.seat}号数据碎片不足`);
-      p.resources.fragments -= frag;
-      totalFragmentsUsed += frag;
-    }
-    if (vir > 0) {
-      if (vir > p.resources.virus) throw new Error(`${p.seat}号病毒数量不足`);
-      p.resources.virus -= vir;
-      totalVirusUsed += vir;
-    }
-  }
-
-  const platoGain = Math.floor(totalFragmentsUsed / 2);
-  const platoLoss = totalVirusUsed;
-  if (platoGain > 0 || platoLoss > 0) {
-    next.platoProgress = Math.max(0, next.platoProgress + platoGain - platoLoss);
-    addLog(
-      next,
-      `资源提交汇总：提交数据碎片 ${totalFragmentsUsed} 份（+${platoGain}），提交病毒 ${totalVirusUsed} 份（-${platoLoss}）→ Plato 进度更新为 ${next.platoProgress}/${next.platoTarget}。`,
-      `Plato 意识重建进度更新为 ${next.platoProgress} / ${next.platoTarget}。`
-    );
+  // 1. 先处理防御令牌保护记录（供下一夜使用；同目标 >=2 枚会在夜刀阶段自动过载失效）
+  rs.pendingProtectionIds = {};
+  for (const dt of payload.defenseTokens || []) {
+    const prov = next.players.find((x) => x.id === Number(dt.providerId) && x.alive);
+    const tgt = next.players.find((x) => x.id === Number(dt.targetId) && x.alive);
+    if (!prov || !tgt) continue;
+    if (prov.resources.defense < 1) throw new Error(`${prov.seat}号防御令牌不足`);
+    prov.resources.defense -= 1;
+    rs.pendingProtectionIds[tgt.id] = (rs.pendingProtectionIds[tgt.id] || 0) + 1;
+    addLog(next, `${prov.seat}号对 ${tgt.seat}号使用 1 枚防御令牌（该目标本晚累计令牌数：${rs.pendingProtectionIds[tgt.id]}）。`);
   }
 
   // 2. 证据查验（消耗 2 份证据，询问是否属于自由卫队；触发 Super-Spartan 首次伪装）
@@ -806,32 +748,139 @@ export function resolveResourcePhase(state, payload) {
     addLog(next, `自由卫队 ${req.seat}号发动【刺探派系】：${resultText}`);
   }
 
-  // 4. 防御令牌保护记录（供下一夜使用；同目标 >=2 枚会在夜刀阶段自动过载失效）
-  rs.pendingProtectionIds = {};
-  for (const dt of payload.defenseTokens || []) {
-    const prov = next.players.find((x) => x.id === Number(dt.providerId) && x.alive);
-    const tgt = next.players.find((x) => x.id === Number(dt.targetId) && x.alive);
-    if (!prov || !tgt) continue;
-    if (prov.resources.defense < 1) throw new Error(`${prov.seat}号防御令牌不足`);
-    prov.resources.defense -= 1;
-    rs.pendingProtectionIds[tgt.id] = (rs.pendingProtectionIds[tgt.id] || 0) + 1;
-    addLog(next, `${prov.seat}号对 ${tgt.seat}号使用 1 枚防御令牌（该目标本晚累计令牌数：${rs.pendingProtectionIds[tgt.id]}）。`);
-  }
-
-  // 5. 特殊技能申请（Putnam / Jackson / Malebranche 变体保护）
+  // 4. 全角色特殊技能集中申请与结算
   rs.pendingSpecialProtections = [];
   for (const act of payload.skillActions || []) {
     const src = next.players.find((x) => x.id === Number(act.sourceId) && x.alive);
-    const tgt = next.players.find((x) => x.id === Number(act.targetId) && x.alive);
-    if (!src || !tgt) continue;
-    if (src.statuses.radiated) {
-      throw new Error(`${src.seat}号处于实验室辐射状态，本轮/当晚无法使用特殊技能`);
+    if (!src) continue;
+
+    if (src.statuses.shocked) {
+      throw new Error(`${src.seat}号处于意识震荡状态，本轮无法使用技能`);
     }
-    if (src.skillUsed && act.skillType !== 'custom_protect') {
+    if (src.skillUsed && act.skillType !== 'custom_protect' && act.skillType !== 'eccles_preset') {
       throw new Error(`${src.seat}号技能已使用过`);
     }
 
-    if (act.skillType === 'putnam') {
+    if (act.skillType === 'searle') {
+      // Searle【中文房间】：逆转本轮实验室失败或大失败（特例豁免本次实验室大失败造成的辐射）
+      const expRes = rs.exploreResults?.[src.id];
+      if (!expRes || expRes.location !== 'laboratory' || (expRes.outcome !== 'fail' && expRes.outcome !== 'crit_fail')) {
+        throw new Error(`Searle（${src.seat}号）本轮必须在实验室探索失败或大失败才能发动【中文房间】`);
+      }
+      if (expRes.outcome === 'crit_fail') {
+        src.statuses.radiated = false;
+        if (expRes.labLeakSubtracted) {
+          next.platoProgress += 1;
+        }
+      }
+      expRes.outcome = 'success';
+      expRes.summary = '实验室 · 成功（Searle 发动【中文房间】重置）';
+      const gained = addPublicFragments(next, 1);
+      expRes.rewardText = `【中文房间】免除泄漏并向公共池注入 1 份数据碎片（折算 +${gained} 进度）`;
+      src.skillUsed = true;
+      rs.searleOverrideUsed = true;
+      slips.push({
+        playerId: src.id,
+        seat: src.seat,
+        name: src.name,
+        type: 'Searle · 中文房间',
+        result: '实验室结果已重置为成功，1 份数据碎片已入公共池',
+      });
+      addLog(next, `Searle（${src.seat}号）在 3B 发动【Chinese Room】将实验室结果重置为成功，向公共池注入 1 份数据碎片。`);
+      continue;
+    }
+
+    if (src.statuses.radiated) {
+      throw new Error(`${src.seat}号处于实验室辐射状态，本轮/当晚无法使用特殊技能`);
+    }
+
+    if (act.skillType === 'descartes') {
+      src.skillUsed = true;
+      src.revealed = true;
+      addPublicFragments(next, 2);
+      next.platoProgress += 1;
+      rs.descartesUsedThisRound = true;
+      addLog(
+        next,
+        `Descartes（${src.seat}号 ${src.name}）在 3B 公开亮出身份发动【Cogito Ergo Sum】：向公共池注入 2 份数据碎片（+1），且 Plato 进度额外 +1（当前 ${next.platoProgress}/${next.platoTarget}）！`,
+        `${src.seat}号 ${src.name} 公开身份为【Descartes】，Plato 进度大幅提升！`
+      );
+      continue;
+    }
+
+    if (act.skillType === 'eccles_preset') {
+      const tgt = next.players.find((x) => x.id === Number(act.targetId) && x.alive);
+      if (tgt) {
+        rs.ecclesPretargetId = tgt.id;
+        addLog(next, `Eccles（${src.seat}号）预先登记了怀疑目标：${tgt.seat}号 ${tgt.name}（若今晚遇害且符合条件可一键震荡）。`);
+      }
+      continue;
+    }
+
+    const tgt = next.players.find((x) => x.id === Number(act.targetId) && x.alive);
+    if (!tgt) continue;
+
+    if (act.skillType === 'smart') {
+      if (tgt.faction === 'physicalism') {
+        throw new Error('Smart 只能指定一名存活的元老院玩家作为同一论复制目标');
+      }
+      src.skillUsed = true;
+      rs.smartTargetId = tgt.id;
+      rs.smartSkillUsedThisRound = true;
+      const tgtRes = rs.exploreResults?.[tgt.id];
+      const succeeded = tgtRes && (tgtRes.outcome === 'success' || tgtRes.outcome === 'crit_success');
+      if (!succeeded) {
+        slips.push({
+          playerId: src.id,
+          seat: src.seat,
+          name: src.name,
+          type: 'Smart · Identity Theory',
+          result: `目标 ${tgt.seat}号本轮探索未成功，未能复制奖励`,
+        });
+        addLog(next, `Smart（${src.seat}号）发动【Identity Theory】指定 ${tgt.seat}号，但目标本轮探索未成功。`);
+      } else if (tgtRes.location === 'archives') {
+        src.resources.evidence += 1;
+        slips.push({
+          playerId: src.id,
+          seat: src.seat,
+          name: src.name,
+          type: 'Smart · Identity Theory',
+          result: `复制 ${tgt.seat}号档案馆基础奖励：获得 1 次刺探/证据`,
+        });
+        addLog(next, `Smart（${src.seat}号）通过【Identity Theory】复制 ${tgt.seat}号档案馆基础奖励：获得 1 次刺探/证据。`);
+      } else if (tgtRes.location === 'military') {
+        src.resources.defense += 1;
+        slips.push({
+          playerId: src.id,
+          seat: src.seat,
+          name: src.name,
+          type: 'Smart · Identity Theory',
+          result: `复制 ${tgt.seat}号军事区基础奖励：获得 1 枚防御令牌`,
+        });
+        addLog(next, `Smart（${src.seat}号）通过【Identity Theory】复制 ${tgt.seat}号军事区基础奖励：获得 1 枚防御令牌。`);
+      } else if (tgtRes.location === 'laboratory') {
+        if (act.smartLabRewardType === 'fragments') {
+          addPublicFragments(next, 1);
+          slips.push({
+            playerId: src.id,
+            seat: src.seat,
+            name: src.name,
+            type: 'Smart · Identity Theory',
+            result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份数据碎片`,
+          });
+        } else {
+          addPublicViruses(next, 1);
+          slips.push({
+            playerId: src.id,
+            seat: src.seat,
+            name: src.name,
+            type: 'Smart · Identity Theory',
+            result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份病毒（Plato -1）`,
+          });
+        }
+        addLog(next, `Smart（${src.seat}号）通过【Identity Theory】复制 ${tgt.seat}号实验室基础奖励并直接注入公共池。`);
+      }
+    } else if (act.skillType === 'putnam') {
       src.skillUsed = true;
       rs.pendingSpecialProtections.push({
         sourcePlayerId: src.id,
@@ -862,7 +911,7 @@ export function resolveResourcePhase(state, payload) {
     }
   }
 
-  // 6. 自动判定本轮公共任务是否达成
+  // 5. 自动判定本轮公共任务是否达成
   evaluatePublicMission(next);
 
   rs.resourceSlips = slips;
@@ -1041,6 +1090,7 @@ export function advanceToNextRound(state) {
   // 保留上一轮 3B 阶段提交的防御令牌与特殊保护，供本轮即将发生的夜晚暗杀结算使用
   const carriedTokens = cloneState(next.roundState.pendingProtectionIds || {});
   const carriedSpecial = cloneState(next.roundState.pendingSpecialProtections || []);
+  const carriedEcclesTarget = next.roundState.ecclesPretargetId || null;
 
   next.round = nextRound;
   next.phase = 'NIGHT';
@@ -1048,6 +1098,7 @@ export function advanceToNextRound(state) {
   next.roundState.platoStartOfRound = next.platoProgress;
   next.roundState.pendingProtectionIds = carriedTokens;
   next.roundState.pendingSpecialProtections = carriedSpecial;
+  next.roundState.ecclesPretargetId = carriedEcclesTarget;
   next.publicBroadcast.headline = `第 ${nextRound} 轮 · 夜晚降临`;
   addLog(next, `进入第 ${nextRound} 轮 · 夜晚暗杀阶段。`, `第 ${nextRound} 轮夜晚降临。`);
   return next;

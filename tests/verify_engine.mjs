@@ -53,6 +53,8 @@ st = setupGame(st, {
 });
 assert.equal(st.platoTarget, 10);
 assert.equal(st.players.length, 8);
+assert.equal('fragments' in st.players[0].resources, false, '个人背包不应持有碎片');
+assert.equal('virus' in st.players[0].resources, false, '个人背包不应持有病毒');
 
 // 2. 第 1 轮首夜禁刀
 st = startRoundOne(st);
@@ -68,9 +70,8 @@ st = resolveDawnSetup(st, {
 });
 assert.equal(st.roundState.missionTriggered, true);
 
-// 4. 探索阶段：公共 D20=2（大失败），Searle 发动中文房间逆转实验室大失败；
-// 1号(Descartes)去军事区触发【防御系统短路】；2号(Eccles)去档案馆证据不变；
-// 4号(Putnam)去实验室触发泄漏（Plato -1 => 0）且陷入辐射禁技；Smart 指定3号(Leibniz)去军事区（大失败不复制）
+// 4. 探索阶段：公共 D20=2（大失败），不再在 3A 结算特殊技能；
+// 1号(Descartes)军事区短路；4号(Putnam)实验室大失败陷入辐射；6号(Searle)实验室大失败等待 3B 逆转
 st = enterExplorePhase(st);
 st = resolveExploration(st, {
   roll: 2,
@@ -84,21 +85,15 @@ st = resolveExploration(st, {
     7: 'archives',
     8: 'archives',
   },
-  useSearle: true,
-  useDescartes: true,
-  smartTargetId: 3,
 });
 assert.equal(st.players[0].statuses.shortCircuit, true, 'Descartes 在军事区大失败应触发短路');
-assert.equal(st.players[0].resources.fragments, 2, 'Descartes 发动 Cogito Ergo Sum 应获得 2 碎片');
-assert.equal(st.platoProgress, 1, 'Descartes +1（Putnam 泄漏尝试 -1 归 0，随后 Descartes +1）');
 assert.equal(st.players[3].statuses.radiated, true, 'Putnam 实验室大失败应陷入辐射');
-assert.equal(st.players[5].resources.fragments, 1, 'Searle 中文房间逆转成功应获得 1 碎片');
+assert.equal(st.players[5].statuses.radiated, true, 'Searle 3A 尚未发动中文房间前应处于辐射状态');
 
-// 5. 资源阶段：Putnam 因辐射尝试用技能应被拒绝；给 1号与 5号准备下轮防御测试
+// 5. 阶段 3B：Putnam 因辐射尝试用技能应被拒绝
 st = enterResourcePhase(st);
 assert.throws(() => {
   resolveResourcePhase(st, {
-    submissions: [],
     evidenceChecks: [],
     factionProbes: [],
     defenseTokens: [],
@@ -106,12 +101,12 @@ assert.throws(() => {
   });
 }, /辐射状态/);
 
-// 给 3号、5号各发 2 枚防御令牌测试，模拟：给 3号贴 2 枚（过载失效），给 5号贴 1 枚（被破坏令牌抵消），给 2号让 Jackson 查验 Super-Spartan
+// 6. 阶段 3B 集中发动 Searle（解除辐射并向公共池注入 1 碎片余留 1/2）+ Descartes（注入 2 碎片折算 +1 且额外 +1 => Plato=2）
+//    + Jackson 无视 Super-Spartan + 2 证据查验首次触发 Super-Spartan + 3号双防御令牌过载
 st.players[2].resources.defense = 2;
 st.players[4].resources.defense = 1;
 st.players[2].resources.evidence = 2;
 st = resolveResourcePhase(st, {
-  submissions: [{ playerId: 1, fragmentsToSubmit: 2, virusToSubmit: 0 }],
   evidenceChecks: [{ requesterId: 3, targetId: 7 }], // 查 Super-Spartan，首次应返回非自由卫队
   factionProbes: [],
   defenseTokens: [
@@ -119,24 +114,30 @@ st = resolveResourcePhase(st, {
     { providerId: 3, targetId: 3 }, // 同目标 2 枚 => 过载失效
     { providerId: 5, targetId: 5 }, // 1 枚保护 5 号
   ],
-  skillActions: [{ sourceId: 5, targetId: 7, skillType: 'jackson' }], // Jackson 无视 Super-Spartan
+  skillActions: [
+    { sourceId: 6, skillType: 'searle' }, // 解除自身辐射，公共池 +1 碎片 (余留 1/2)
+    { sourceId: 1, skillType: 'descartes' }, // 公共池 +2 碎片 (+1进度) 且额外 +1 => Plato=2，余留仍为 1/2
+    { sourceId: 5, targetId: 7, skillType: 'jackson' }, // Jackson 无视 Super-Spartan
+  ],
 });
-assert.equal(st.platoProgress, 2);
+assert.equal(st.players[5].statuses.radiated, false, 'Searle 发动中文房间后应解除辐射');
+assert.equal(st.publicPool.fragmentsRemainder, 1, '公共池应余留 1 份数据碎片');
+assert.equal(st.platoProgress, 2, 'Descartes 应使 Plato 进度提升至 2');
 assert.equal(st.players[6].superSpartanShieldAvailable, false, 'Super-Spartan 被动应已消耗');
 assert.equal(st.roundState.activeDecrees.emergencyDecree, false, '军事区只有3人，8人阈值5，未触发紧急法令');
 
-// 6. 议会阶段跳过处决 -> 进入第 2 轮夜晚
+// 7. 议会阶段跳过处决 -> 进入第 2 轮夜晚
 st = enterCouncilPhase(st);
 st = resolveCouncilVote(st, {}, true);
 st = advanceToNextRound(st);
 assert.equal(st.round, 2);
 assert.equal(st.phase, 'NIGHT');
 
-// 7. 第 2 轮夜晚：刀 3号（贴了 2 枚防御令牌过载失效 => 死亡！）
-let nightOverload = resolveNightAssassination(st, { targetId: 3, useSabotageToken: false });
+// 8. 第 2 轮夜晚：刀 3号（贴了 2 枚防御令牌过载失效 => 死亡！）
+const nightOverload = resolveNightAssassination(st, { targetId: 3, useSabotageToken: false });
 assert.equal(nightOverload.players[2].alive, false, '3号因双防御令牌过载失效，应被暗杀淘汰');
 
-// 8. 测试自由卫队全灭 => 元老院胜
+// 9. 测试自由卫队全灭 => 元老院胜
 let winTest = resolveNightAssassination(st, { targetId: 2, useSabotageToken: false });
 assert.equal(winTest.players[1].alive, false);
 assert.equal(winTest.roundState.pendingEcclesPlayerId, 2, 'Eccles 被刀未受辐射应提示发动意识震荡');
@@ -145,11 +146,28 @@ assert.equal(winTest.players[7].statuses.shocked, true, '8号自由卫队应被�
 
 winTest = enterDawnPhase(winTest);
 winTest = enterExplorePhase(winTest);
+// 验证公共池余留 1 份碎片 + 本轮实验室成功 1 份碎片 => 自动合成 +1 进度
+winTest = resolveExploration(winTest, {
+  roll: 15,
+  choices: { 1: 'laboratory', 3: 'archives', 4: 'archives', 5: 'archives', 6: 'archives' },
+});
+assert.equal(winTest.publicPool.fragmentsRemainder, 0, '余留 1 + 新 1 应合成为 0 余留');
+assert.equal(winTest.platoProgress, 3, '公共池合成后 Plato 进度应增至 3');
+
 winTest = enterResourcePhase(winTest);
+// 测试 Smart 在 3B 集中复制 3号档案馆成功基础奖励
+winTest.players[7].statuses.shocked = false; // 临时解除以测 Smart 3B 技能
+winTest = resolveResourcePhase(winTest, {
+  evidenceChecks: [],
+  factionProbes: [],
+  defenseTokens: [],
+  skillActions: [{ sourceId: 8, targetId: 3, skillType: 'smart' }],
+});
+assert.equal(winTest.players[7].resources.evidence, 1, 'Smart 3B 复制档案馆成功应获得 1 刺探/证据');
+
 winTest = enterCouncilPhase(winTest);
-// 处决 7 号、8 号检查元老院胜利
 winTest.players[6].alive = false;
 winTest = resolveCouncilVote(winTest, { 1: 8, 3: 8, 4: 8, 5: 8, 6: 8 }, false);
 assert.equal(winTest.winner?.camp, 'senate', '全部自由卫队淘汰后元老院应立即获胜');
 
-console.log('✅ All 8 core rule regression assertions passed!');
+console.log('✅ All 9 core rule & public-pool assertions passed!');
