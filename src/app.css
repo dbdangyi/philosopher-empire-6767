@@ -1,0 +1,162 @@
+@import "tailwindcss";
+@source "../index.html";
+@source "../public.html";
+@source "../js/**/*.js";
+
+@plugin "daisyui" {
+  themes: false;
+}
+
+/* 现代浅色雅典大理石主题（默认） */
+@plugin "daisyui/theme" {
+  name: "empire-light";
+  default: true;
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #f8fafc;
+  --color-base-300: #eef2f7;
+  --color-base-content: #0f172a;
+  --color-primary: #3730a3;
+  --color-primary-content: #ffffff;
+  --color-secondary: #b45309;
+  --color-secondary-content: #ffffff;
+  --color-accent: #0284c7;
+  --color-accent-content: #ffffff;
+  --color-neutral: #1e293b;
+  --color-neutral-content: #f8fafc;
+  --color-info: #0284c7;
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-error: #dc2626;
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.85rem;
+  --border: 1px;
+}
+
+/* Linear/shadcn 级 Zinc 深邃黑曜主题 */
+@plugin "daisyui/theme" {
+  name: "empire-dark";
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: #141418;
+  --color-base-200: #09090b;
+  --color-base-300: #1e1e24;
+  --color-base-content: #f4f4f5;
+  --color-primary: #6366f1;
+  --color-primary-content: #ffffff;
+  --color-secondary: #f59e0b;
+  --color-secondary-content: #09090b;
+  --color-accent: #38bdf8;
+  --color-accent-content: #09090b;
+  --color-neutral: #27272a;
+  --color-neutral-content: #f4f4f5;
+  --color-info: #38bdf8;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.85rem;
+  --border: 1px;
+}
+
+@layer base {
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Inter", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 派别语义徽章（兼顾浅色与深色高对比度） */
+.badge-substance {
+  background-color: rgba(59, 130, 246, 0.14);
+  color: #2563eb;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+[data-theme="empire-dark"] .badge-substance {
+  color: #93c5fd;
+  background-color: rgba(59, 130, 246, 0.18);
+}
+
+.badge-property {
+  background-color: rgba(147, 51, 234, 0.14);
+  color: #7e22ce;
+  border: 1px solid rgba(147, 51, 234, 0.35);
+}
+[data-theme="empire-dark"] .badge-property {
+  color: #d8b4fe;
+  background-color: rgba(168, 85, 247, 0.18);
+}
+
+.badge-physicalism {
+  background-color: rgba(225, 29, 72, 0.14);
+  color: #be123c;
+  border: 1px solid rgba(225, 29, 72, 0.35);
+}
+[data-theme="empire-dark"] .badge-physicalism {
+  color: #fda4af;
+  background-color: rgba(244, 63, 94, 0.18);
+}
+
+/* 防窥隐私模糊 */
+body.privacy-on .privacy-secret {
+  filter: blur(7px);
+  user-select: none;
+  transition: filter 0.15s ease;
+}
+body.privacy-on .privacy-secret:hover {
+  filter: blur(0);
+}
+
+/* A4 打印信封表格样式 */
+.slip-box {
+  background: #ffffff;
+  color: #0f172a;
+  border: 2px dashed #475569;
+  border-radius: 10px;
+  padding: 1.1rem 1.25rem;
+}
+
+.slip-box h3 {
+  font-weight: 700;
+  font-size: 1rem;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 0.4rem;
+  margin-bottom: 0.8rem;
+}
+
+.slip-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+  font-size: 0.88rem;
+}
+
+.slip-row .line {
+  flex: 1;
+  border-bottom: 1px solid #64748b;
+  height: 1.1rem;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .tab-panel {
+    display: none !important;
+  }
+  #tab-print {
+    display: block !important;
+  }
+}

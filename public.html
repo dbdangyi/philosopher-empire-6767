@@ -1,91 +1,125 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="empire-dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>哲人帝国 6767 · 中枢议会公共投屏</title>
-  <link rel="stylesheet" href="styles.css?v=20261209v6" />
+  <link rel="stylesheet" href="styles.css?v=20261210v7" />
 </head>
-<body class="neo-sci-fi public-screen">
-  <header class="public-header">
-    <div class="brand">
-      <div class="brand-sigil">🏛️</div>
+<body class="min-h-screen bg-base-200 text-base-content transition-colors duration-200">
+  <header class="navbar bg-base-100/90 backdrop-blur border-b border-base-300 px-6 py-3">
+    <div class="flex items-center gap-3 flex-1">
+      <div class="w-11 h-11 rounded-xl bg-primary/15 text-primary border border-primary/25 grid place-items-center">
+        <i data-lucide="landmark" class="w-6 h-6"></i>
+      </div>
       <div>
-        <h1>哲人帝国 6767 · 中枢会议公共态势大屏</h1>
-        <p class="muted" id="pub-headline">等待 GM 控制台同步状态...</p>
+        <h1 class="text-lg font-bold leading-tight">哲人帝国 6767 · 中枢会议公共态势大屏</h1>
+        <p class="text-xs text-base-content/60" id="pub-headline">等待 GM 控制台同步状态...</p>
       </div>
     </div>
-    <div class="public-round-badge">
-      <span id="pub-round">第 0 轮</span>
-      <strong id="pub-phase">准备阶段</strong>
+
+    <div class="flex items-center gap-3">
+      <button id="pub-theme-toggle" class="btn btn-ghost btn-sm gap-1.5" title="切换浅色 / 深色主题">
+        <i data-lucide="sun" class="w-4 h-4"></i>
+        <span id="pub-theme-label">浅色</span>
+      </button>
+      <div class="rounded-xl bg-base-200 border border-base-300 px-4 py-1.5 text-right">
+        <span id="pub-round" class="block text-[11px] text-base-content/60 font-medium">第 0 轮</span>
+        <strong id="pub-phase" class="text-sm font-bold text-primary">准备阶段</strong>
+      </div>
     </div>
   </header>
 
-  <main class="public-main">
+  <main class="max-w-[1360px] mx-auto px-4 lg:px-6 py-6 space-y-5">
     <!-- Plato 意识重建进度条 -->
-    <section class="card plato-hero">
-      <div class="plato-hero-head">
-        <div>
-          <h2>🧠 始皇帝 Plato 意识重建进度</h2>
-          <p class="muted">元老院需坚持至进度满格或清除全部自由卫队；自由卫队需彻底消灭元老院任意一个派别。</p>
+    <section class="card bg-base-100 border border-base-300 shadow-sm">
+      <div class="card-body p-6 gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold flex items-center gap-2">
+              <i data-lucide="brain-circuit" class="w-6 h-6 text-primary"></i> 始皇帝 Plato 意识重建进度
+            </h2>
+            <p class="text-xs text-base-content/60 mt-1">元老院需坚持至进度满格或清除全部自由卫队；自由卫队需彻底消灭元老院任意一个派别。</p>
+          </div>
+          <div id="pub-plato-score" class="text-3xl font-extrabold tabular-nums text-primary">0 / 10</div>
         </div>
-        <div class="plato-score" id="pub-plato-score">0 / 10</div>
+        <progress id="pub-plato-bar" class="progress progress-primary w-full h-4" value="0" max="100"></progress>
+        <div id="pub-victory" class="alert hidden mt-2"></div>
       </div>
-      <div class="big-progress">
-        <div id="pub-plato-bar" class="big-progress-fill" style="width:0%"></div>
-      </div>
-      <div id="pub-victory" class="victory-banner hidden" style="margin-top:1rem"></div>
     </section>
 
-    <div class="public-grid">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <!-- 左：黎明播报与公共任务 -->
-      <section class="card">
-        <h2>☀️ 议会公告与当前任务</h2>
-        <div class="pub-box" id="pub-dawn-box">暂无黎明播报</div>
+      <section class="card bg-base-100 border border-base-300 shadow-sm">
+        <div class="card-body p-5 space-y-3">
+          <h2 class="text-base font-bold flex items-center gap-2">
+            <i data-lucide="megaphone" class="w-4 h-4 text-secondary"></i> 议会公告与当前任务
+          </h2>
+          <div class="rounded-xl bg-base-200 border border-base-300 p-3.5 text-sm" id="pub-dawn-box">暂无黎明播报</div>
 
-        <div class="pub-subbox">
-          <h4>🎯 本轮公共任务</h4>
-          <p id="pub-mission">未触发</p>
+          <div class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3.5 space-y-1">
+            <h4 class="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+              <i data-lucide="target" class="w-3.5 h-3.5"></i> 本轮公共任务
+            </h4>
+            <p id="pub-mission" class="text-sm">未触发</p>
+          </div>
+
+          <div id="pub-decrees" class="flex flex-wrap gap-2"></div>
+          <div id="pub-faction-reveal" class="rounded-xl bg-primary/10 border border-primary/30 p-3.5 text-sm hidden"></div>
         </div>
-
-        <div id="pub-decrees" class="decree-strip"></div>
-        <div id="pub-faction-reveal" class="pub-box hidden"></div>
       </section>
 
       <!-- 右：发言计时器 + 公共 D20 检定表 -->
-      <section class="card">
-        <h2>⏱️ 议会发言倒计时</h2>
-        <div class="timer-widget">
-          <div class="timer-clock" id="pub-timer-display">05:00</div>
-          <div class="btn-group">
-            <button class="btn btn-gold btn-sm" id="pub-timer-toggle">▶ 开始</button>
-            <button class="btn btn-outline btn-sm" data-set-timer="180">3 分钟</button>
-            <button class="btn btn-outline btn-sm" data-set-timer="300">5 分钟</button>
-            <button class="btn btn-outline btn-sm" data-set-timer="480">8 分钟</button>
+      <section class="card bg-base-100 border border-base-300 shadow-sm">
+        <div class="card-body p-5 space-y-4">
+          <h2 class="text-base font-bold flex items-center gap-2">
+            <i data-lucide="timer" class="w-4 h-4 text-primary"></i> 议会发言倒计时
+          </h2>
+          <div class="rounded-xl bg-base-200 border border-base-300 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="text-4xl font-extrabold tabular-nums text-primary" id="pub-timer-display">05:00</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button class="btn btn-primary btn-sm gap-1" id="pub-timer-toggle">▶ 开始</button>
+              <button class="btn btn-outline btn-sm" data-set-timer="180">3 分钟</button>
+              <button class="btn btn-outline btn-sm" data-set-timer="300">5 分钟</button>
+              <button class="btn btn-outline btn-sm" data-set-timer="480">8 分钟</button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold flex items-center gap-1.5">
+              <i data-lucide="dices" class="w-4 h-4 text-secondary"></i> 本轮探索公共 D20
+            </h3>
+            <span id="pub-explore-roll" class="badge badge-secondary badge-lg font-bold tabular-nums">--</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="table table-xs table-zebra">
+              <thead>
+                <tr><th>地点</th><th>大失败 (1–3)</th><th>失败</th><th>成功</th><th>大成功 (20)</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="font-semibold">档案馆</td><td>证据 -1</td><td>4–12</td><td>13–19</td><td>双倍</td></tr>
+                <tr><td class="font-semibold">实验室</td><td>泄漏±1 & 辐射</td><td>4–9</td><td>10–19</td><td>双倍</td></tr>
+                <tr><td class="font-semibold">军事区</td><td>防御短路</td><td>4–12</td><td>13–19</td><td>双倍</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
-
-        <h3 style="margin-top:1.25rem">🎲 本轮探索公共 D20：<span id="pub-explore-roll" class="tag tag-gold">--</span></h3>
-        <table class="data-table compact">
-          <thead>
-            <tr><th>地点</th><th>大失败 (1–3)</th><th>失败</th><th>成功</th><th>大成功 (20)</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>📜 档案馆</td><td>证据 -1</td><td>4–12</td><td>13–19</td><td>双倍</td></tr>
-            <tr><td>🧬 实验室</td><td>泄漏±1 & 辐射</td><td>4–9</td><td>10–19</td><td>双倍</td></tr>
-            <tr><td>🛡️ 军事区</td><td>防御短路</td><td>4–12</td><td>13–19</td><td>双倍</td></tr>
-          </tbody>
-        </table>
       </section>
     </div>
 
-    <!-- 议员席位环（仅展示存活/淘汰与公开身份，绝不剧透隐藏身份） -->
-    <section class="card">
-      <h2>🪑 中枢议会席位状态（仅公开存活状态与主动亮牌身份）</h2>
-      <div id="pub-seats" class="pub-seats-grid"></div>
+    <!-- 议员席位环 -->
+    <section class="card bg-base-100 border border-base-300 shadow-sm">
+      <div class="card-body p-5 gap-3">
+        <h2 class="text-base font-bold flex items-center gap-2">
+          <i data-lucide="users" class="w-4 h-4 text-primary"></i> 中枢议会席位状态（仅公开存活状态与主动亮牌身份）
+        </h2>
+        <div id="pub-seats" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3"></div>
+      </div>
     </section>
   </main>
 
-  <script type="module" src="js/public.js?v=20261209v6"></script>
+  <script src="vendor/lucide.min.js?v=20261210v7"></script>
+  <script type="module" src="js/public.js?v=20261210v7"></script>
 </body>
 </html>

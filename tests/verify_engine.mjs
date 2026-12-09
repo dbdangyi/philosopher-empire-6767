@@ -15,8 +15,8 @@ import {
   resolveCouncilVote,
   advanceToNextRound,
   addPublicViruses,
-} from '../js/engine.js?v=20261209v6';
-import { CHARACTERS, PUBLIC_MISSIONS } from '../js/data.js?v=20261209v6';
+} from '../js/engine.js?v=20261210v7';
+import { CHARACTERS, PUBLIC_MISSIONS } from '../js/data.js?v=20261210v7';
 
 assert.equal(CHARACTERS.length, 18, '标准人物牌应为 18 张（无 Dennett 扩展卡）');
 assert.equal(PUBLIC_MISSIONS.length, 5, '公共任务应仅保留 5 张标准卡');

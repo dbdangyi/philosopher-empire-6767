@@ -1,124 +1,238 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="empire-light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>哲人帝国 6767 · GM 进度管理与主持指引台</title>
-  <link rel="stylesheet" href="styles.css?v=20261209v6" />
+  <link rel="stylesheet" href="styles.css?v=20261210v7" />
 </head>
-<body class="neo-sci-fi">
-  <header class="topbar no-print">
-    <div class="brand">
-      <div class="brand-sigil">🏛️</div>
+<body class="min-h-screen bg-base-200 text-base-content transition-colors duration-200">
+  <!-- 顶部导航栏 -->
+  <header class="navbar bg-base-100/90 backdrop-blur border-b border-base-300 sticky top-0 z-40 px-4 lg:px-6 gap-3 no-print">
+    <div class="flex items-center gap-3 shrink-0">
+      <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary border border-primary/20 grid place-items-center">
+        <i data-lucide="landmark" class="w-5 h-5"></i>
+      </div>
       <div>
-        <h1>哲人帝国 6767 <span class="subtitle">THE LAST DAYS OF THE EMPIRE · GM 控制台</span></h1>
+        <h1 class="text-base font-bold leading-tight tracking-tight">哲人帝国 6767</h1>
+        <p class="text-[11px] text-base-content/60 font-medium tracking-wider uppercase">The Last Days of the Empire · GM Console</p>
       </div>
     </div>
 
-    <div class="status-pills" id="global-status-bar">
-      <div class="pill">
-        <span class="pill-label">当前轮次</span>
-        <strong id="hud-round">准备中</strong>
-      </div>
-      <div class="pill">
-        <span class="pill-label">当前阶段</span>
-        <strong id="hud-phase">阶段 0</strong>
-      </div>
-      <div class="pill pill-plato">
-        <span class="pill-label">Plato 意识重建</span>
-        <strong id="hud-plato">0 / 10</strong>
-        <div class="mini-progress"><div id="hud-plato-bar" class="mini-progress-fill" style="width:0%"></div></div>
-        <span class="pill-label privacy-secret" id="hud-pool-rem" style="margin-top:2px;">池余留 🧩0/2 · 🦠0/2</span>
-      </div>
-      <div class="pill">
-        <span class="pill-label">存活阵营</span>
-        <span id="hud-factions" class="faction-counters">
-          <span class="fc-sub" title="Substance Dualism">实体 0</span>
-          <span class="fc-prop" title="Property Dualism">属性 0</span>
-          <span class="fc-phys" title="Physicalism 自由卫队">卫队 0</span>
-        </span>
+    <!-- 主导航 Tabs -->
+    <div class="hidden xl:flex flex-1 justify-center">
+      <div role="tablist" class="tabs tabs-box bg-base-200 p-1">
+        <button role="tab" class="tab nav-tab tab-active font-semibold gap-1.5" data-tab="console">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i> GM 进程主控台
+        </button>
+        <button role="tab" class="tab nav-tab font-semibold gap-1.5" data-tab="guide">
+          <i data-lucide="book-open" class="w-4 h-4"></i> 主持指引与规则
+        </button>
+        <button role="tab" class="tab nav-tab font-semibold gap-1.5" data-tab="codex">
+          <i data-lucide="layers" class="w-4 h-4"></i> 卡牌与哲学图鉴
+        </button>
+        <button role="tab" class="tab nav-tab font-semibold gap-1.5" data-tab="print">
+          <i data-lucide="printer" class="w-4 h-4"></i> 信封打印与战报
+        </button>
       </div>
     </div>
 
-    <div class="topbar-actions">
-      <button id="btn-privacy" class="btn btn-outline" title="开启后模糊敏感身份，防止旁观玩家偷看">👁️ 防窥模式：关</button>
-      <a href="public.html" target="_blank" class="btn btn-gold" title="在新窗口打开零剧透的公共投屏大屏">📺 打开公共投屏页</a>
-      <button id="btn-undo" class="btn btn-outline" disabled>↩️ 撤回</button>
-      <button id="btn-export-save" class="btn btn-outline" title="导出 JSON 存档">💾 导出</button>
-      <label class="btn btn-outline file-btn" title="导入 JSON 存档">
-        📂 导入<input type="file" id="input-import-save" accept="application/json" hidden />
-      </label>
-      <button id="btn-reset-game" class="btn btn-danger">🔄 新建对局</button>
+    <!-- 右侧工具栏 -->
+    <div class="ml-auto flex items-center gap-1.5 flex-wrap">
+      <button id="btn-theme-toggle" class="btn btn-ghost btn-sm gap-1.5" title="切换浅色 / 深色主题">
+        <i data-lucide="moon" class="w-4 h-4"></i>
+        <span class="hidden sm:inline" id="theme-label">深色</span>
+      </button>
+      <button id="btn-privacy" class="btn btn-outline btn-sm gap-1.5" title="开启后模糊敏感身份，防止旁观玩家偷看">
+        <i data-lucide="eye" class="w-4 h-4"></i>
+        <span id="privacy-label">防窥：关</span>
+      </button>
+      <a href="public.html" target="_blank" class="btn btn-primary btn-sm gap-1.5" title="在新窗口打开零剧透的公共投屏大屏">
+        <i data-lucide="tv" class="w-4 h-4"></i>
+        <span class="hidden md:inline">公共投屏</span>
+      </a>
+      <button id="btn-undo" class="btn btn-outline btn-sm gap-1" disabled title="撤回上一步操作">
+        <i data-lucide="undo-2" class="w-4 h-4"></i>
+        <span class="hidden md:inline">撤回</span>
+      </button>
+      <div class="join">
+        <button id="btn-export-save" class="btn btn-outline btn-sm join-item gap-1" title="导出 JSON 存档">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i> 导出
+        </button>
+        <label class="btn btn-outline btn-sm join-item gap-1 cursor-pointer" title="导入 JSON 存档">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i> 导入
+          <input type="file" id="input-import-save" accept="application/json" hidden />
+        </label>
+      </div>
+      <button id="btn-reset-game" class="btn btn-error btn-outline btn-sm gap-1">
+        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> 新建
+      </button>
     </div>
   </header>
 
-  <!-- 胜负横幅 -->
-  <section id="victory-banner" class="victory-banner hidden no-print"></section>
+  <!-- 移动端 / 中屏导航栏 -->
+  <div class="xl:hidden bg-base-100 border-b border-base-300 px-4 py-2 overflow-x-auto no-print">
+    <div role="tablist" class="tabs tabs-box bg-base-200 p-1 w-max mx-auto">
+      <button role="tab" class="tab nav-tab tab-active font-semibold gap-1.5 whitespace-nowrap" data-tab="console">
+        <i data-lucide="layout-dashboard" class="w-4 h-4"></i> 主控台
+      </button>
+      <button role="tab" class="tab nav-tab font-semibold gap-1.5 whitespace-nowrap" data-tab="guide">
+        <i data-lucide="book-open" class="w-4 h-4"></i> 规则指引
+      </button>
+      <button role="tab" class="tab nav-tab font-semibold gap-1.5 whitespace-nowrap" data-tab="codex">
+        <i data-lucide="layers" class="w-4 h-4"></i> 图鉴词典
+      </button>
+      <button role="tab" class="tab nav-tab font-semibold gap-1.5 whitespace-nowrap" data-tab="print">
+        <i data-lucide="printer" class="w-4 h-4"></i> 打印与战报
+      </button>
+    </div>
+  </div>
 
-  <!-- 主导航 Tabs -->
-  <nav class="main-nav no-print">
-    <button class="nav-tab active" data-tab="console">🎮 GM 进程主控台</button>
-    <button class="nav-tab" data-tab="guide">📖 主持指引与规则手册</button>
-    <button class="nav-tab" data-tab="codex">🃏 卡牌与哲学图鉴</button>
-    <button class="nav-tab" data-tab="print">🖨️ 信封打印与战报日志</button>
-  </nav>
+  <main class="max-w-[1440px] mx-auto px-4 lg:px-6 py-5 space-y-5">
+    <!-- 胜负横幅 -->
+    <section id="victory-banner" class="alert hidden shadow-sm border no-print"></section>
 
-  <main class="workspace">
-    <!-- TAB 1: GM 进程主控台 -->
-    <section id="tab-console" class="tab-panel active">
-      <div class="console-grid">
-        <!-- 左栏：实时主持引导词 + 核心推进器 -->
-        <div class="console-left">
-          <div class="card guide-card" id="live-guide-card">
-            <div class="card-header">
-              <div>
-                <span class="tag tag-gold" id="guide-phase-badge">阶段 0</span>
-                <h2 id="guide-title">准备与首夜互认</h2>
-                <p class="muted" id="guide-subtitle">身份分发与自由卫队睁眼确认</p>
-              </div>
-              <button id="btn-toggle-script" class="btn btn-sm btn-outline">折叠台词</button>
+    <!-- 顶部四联态势 Bento 指标卡 -->
+    <section id="global-status-bar" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 no-print">
+      <!-- 1. 轮次与阶段 -->
+      <div class="card bg-base-100 border border-base-300 shadow-xs">
+        <div class="card-body p-4 gap-1">
+          <div class="flex items-center justify-between text-xs font-medium text-base-content/60">
+            <span>当前轮次与阶段</span>
+            <i data-lucide="clock" class="w-4 h-4 text-primary"></i>
+          </div>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="hud-round" class="text-2xl font-bold tabular-nums">未开始</span>
+          </div>
+          <div class="mt-1">
+            <span id="hud-phase" class="badge badge-primary badge-soft badge-sm font-semibold">阶段 0 · 准备</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Plato 意识重建进度 -->
+      <div class="card bg-base-100 border border-base-300 shadow-xs">
+        <div class="card-body p-4 gap-1.5">
+          <div class="flex items-center justify-between text-xs font-medium text-base-content/60">
+            <span>Plato 意识重建</span>
+            <div class="join">
+              <button id="btn-plato-minus" class="btn btn-xs btn-outline join-item" title="手动 -1 Plato 进度">-1</button>
+              <button id="btn-plato-plus" class="btn btn-xs btn-outline join-item" title="手动 +1 Plato 进度">+1</button>
             </div>
-            <div id="guide-script-body">
-              <div class="script-box">
-                <div class="script-label">🎙️ GM 推荐主持台词（可直接照读）</div>
-                <p id="guide-script-text"></p>
+          </div>
+          <div class="flex items-baseline justify-between gap-2">
+            <strong id="hud-plato" class="text-2xl font-bold tabular-nums text-primary">0 / 10</strong>
+            <span class="text-xs text-base-content/65 privacy-secret whitespace-nowrap" id="hud-pool-rem">池余留 碎片 0/2 · 病毒 0/2</span>
+          </div>
+          <progress id="hud-plato-bar" class="progress progress-primary w-full h-2" value="0" max="100"></progress>
+        </div>
+      </div>
+
+      <!-- 3. 阵营存活计数 -->
+      <div class="card bg-base-100 border border-base-300 shadow-xs">
+        <div class="card-body p-4 gap-2">
+          <div class="flex items-center justify-between text-xs font-medium text-base-content/60">
+            <span>存活阵营分布</span>
+            <i data-lucide="users" class="w-4 h-4 text-secondary"></i>
+          </div>
+          <div id="hud-factions" class="grid grid-cols-3 gap-2 pt-0.5">
+            <div class="rounded-lg bg-base-200 px-2.5 py-1.5 text-center">
+              <div class="text-[11px] text-base-content/60">实体论</div>
+              <div class="text-lg font-bold tabular-nums text-blue-600">0</div>
+            </div>
+            <div class="rounded-lg bg-base-200 px-2.5 py-1.5 text-center">
+              <div class="text-[11px] text-base-content/60">属性论</div>
+              <div class="text-lg font-bold tabular-nums text-purple-600">0</div>
+            </div>
+            <div class="rounded-lg bg-base-200 px-2.5 py-1.5 text-center">
+              <div class="text-[11px] text-base-content/60">自由卫队</div>
+              <div class="text-lg font-bold tabular-nums text-rose-600">0</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. GM 辅助 D20 掷骰器 -->
+      <div class="card bg-base-100 border border-base-300 shadow-xs">
+        <div class="card-body p-4 gap-1.5">
+          <div class="flex items-center justify-between text-xs font-medium text-base-content/60">
+            <span>GM 辅助 D20 掷骰器</span>
+            <button id="btn-roll-d20" class="btn btn-xs btn-secondary gap-1">
+              <i data-lucide="dices" class="w-3.5 h-3.5"></i> 投掷 D20
+            </button>
+          </div>
+          <div class="flex items-center gap-3 mt-0.5">
+            <div id="quick-d20-val" class="w-11 h-11 rounded-xl bg-secondary/15 border border-secondary/30 text-secondary font-extrabold text-xl grid place-items-center tabular-nums shrink-0">--</div>
+            <div id="quick-d20-hint" class="text-xs text-base-content/70 leading-snug">用于黎明公共任务判定（11–20 触发）或探索公共 D20</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: GM 进程主控台 -->
+    <section id="tab-console" class="tab-panel space-y-5">
+      <!-- 回合阶段进度条 -->
+      <div class="card bg-base-100 border border-base-300 shadow-xs overflow-x-auto">
+        <div class="card-body py-3 px-4">
+          <ul id="phase-stepper" class="steps steps-horizontal w-full text-xs font-medium min-w-[600px]">
+            <li class="step step-primary" data-step="SETUP">0. 准备互认</li>
+            <li class="step" data-step="NIGHT">1. 夜晚暗杀</li>
+            <li class="step" data-step="DAWN">2. 黎明判定</li>
+            <li class="step" data-step="EXPLORE">3A. 地点探索</li>
+            <li class="step" data-step="RESOURCE">3B. 资源与技能</li>
+            <li class="step" data-step="COUNCIL">4. 议会处决</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- 左栏：主持指引 + 激活任务 + 核心阶段操作 -->
+        <div class="lg:col-span-7 xl:col-span-7 space-y-4">
+          <!-- 实时主持引导卡 -->
+          <div class="card bg-base-100 border border-base-300 shadow-xs" id="live-guide-card">
+            <div class="card-body p-5 gap-3">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <span class="badge badge-primary badge-soft badge-sm font-semibold mb-1.5" id="guide-phase-badge">阶段 0</span>
+                  <h2 class="text-lg font-bold" id="guide-title">准备与首夜互认</h2>
+                  <p class="text-xs text-base-content/60" id="guide-subtitle">身份分发与自由卫队睁眼确认</p>
+                </div>
+                <button id="btn-toggle-script" class="btn btn-ghost btn-xs gap-1">
+                  <i data-lucide="chevrons-up-down" class="w-3.5 h-3.5"></i> 折叠台词
+                </button>
               </div>
-              <ul class="checklist" id="guide-checklist"></ul>
+              <div id="guide-script-body" class="space-y-3">
+                <div class="rounded-lg bg-amber-500/10 border-l-4 border-amber-500 px-3.5 py-2.5 text-sm">
+                  <div class="flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 mb-1">
+                    <i data-lucide="mic" class="w-3.5 h-3.5"></i> GM 推荐主持台词（可直接照读）
+                  </div>
+                  <p id="guide-script-text" class="leading-relaxed"></p>
+                </div>
+                <ul class="space-y-1.5 text-xs text-base-content/80 list-disc pl-4" id="guide-checklist"></ul>
+              </div>
             </div>
           </div>
 
           <!-- 本轮激活公共任务常驻提示横幅 -->
-          <div id="active-mission-banner" class="card mission-banner hidden"></div>
+          <div id="active-mission-banner" class="card bg-amber-500/10 border border-amber-500/40 shadow-xs hidden"></div>
 
-          <!-- 阶段操作主面板（由 ui.js 根据 state.phase 动态渲染） -->
-          <div class="card action-card" id="phase-action-container"></div>
+          <!-- 阶段操作主面板 -->
+          <div class="card bg-base-100 border border-base-300 shadow-xs" id="phase-action-container"></div>
         </div>
 
-        <!-- 右栏：全员状态总览与上帝微调矩阵 -->
-        <div class="console-right">
-          <div class="card roster-card">
-            <div class="card-header">
-              <div>
-                <h2>👥 中枢会议成员面板</h2>
-                <p class="muted">点击任意玩家「⚙️ 微调」可手动修正资源、身份、状态与生死</p>
+        <!-- 右栏：中枢会议成员面板 -->
+        <div class="lg:col-span-5 xl:col-span-5">
+          <div class="card bg-base-100 border border-base-300 shadow-xs">
+            <div class="card-body p-5 gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-bold flex items-center gap-2">
+                    <i data-lucide="shield-check" class="w-4 h-4 text-primary"></i> 中枢会议成员面板
+                  </h2>
+                  <p class="text-xs text-base-content/60">点击「微调」可随时修正资源、生死与状态</p>
+                </div>
               </div>
-              <div class="roster-tools">
-                <button id="btn-plato-minus" class="btn btn-sm btn-outline" title="手动 -1 Plato 进度">Plato -1</button>
-                <button id="btn-plato-plus" class="btn btn-sm btn-outline" title="手动 +1 Plato 进度">Plato +1</button>
-              </div>
-            </div>
-            <div id="roster-list" class="roster-list"></div>
-          </div>
-
-          <!-- 快速随机 D20 骰子小工具 -->
-          <div class="card dice-card">
-            <div class="card-header">
-              <h3>🎲 GM 辅助 D20 掷骰器</h3>
-              <button id="btn-roll-d20" class="btn btn-gold btn-sm">投掷 D20</button>
-            </div>
-            <div class="dice-display">
-              <div class="d20-badge" id="quick-d20-val">--</div>
-              <div class="dice-hint" id="quick-d20-hint">用于黎明公共任务判定（11–20 触发）或探索公共 D20</div>
+              <div id="roster-list" class="space-y-2 max-h-[720px] overflow-y-auto pr-1"></div>
             </div>
           </div>
         </div>
@@ -126,91 +240,120 @@
     </section>
 
     <!-- TAB 2: 主持指引与规则手册 -->
-    <section id="tab-guide" class="tab-panel">
-      <div class="two-col">
-        <div class="card">
-          <h2>📜 世界观与胜负条件</h2>
-          <p><strong>背景：</strong>公元 6767 年春，始皇帝 Plato 逝世，帝国将其意识上传至超级计算机并保留肉体修复。秋，幼帝 Socrates 继位，日耳曼星际蛮族入侵，中枢会议召开。</p>
-          <div class="rule-callout callout-senate">
-            <h4>🏛️ 元老院（Dualists：实体二元论 + 属性二元论）</h4>
-            <p><strong>胜利条件（达成其一即可）：</strong><br>1. 消灭所有潜伏的自由卫队成员；<br>2. Plato 意识重建进度达到目标（<code>开局元老院人数 + 4</code>）。</p>
+    <section id="tab-guide" class="tab-panel hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="card bg-base-100 border border-base-300 shadow-xs">
+          <div class="card-body p-5 space-y-4">
+            <h2 class="text-lg font-bold flex items-center gap-2">
+              <i data-lucide="scroll-text" class="w-5 h-5 text-primary"></i> 世界观与胜负条件
+            </h2>
+            <p class="text-sm text-base-content/80 leading-relaxed">
+              <strong>背景：</strong>公元 6767 年春，始皇帝 Plato 逝世，帝国将其意识上传至超级计算机并保留肉体修复。秋，幼帝 Socrates 继位，日耳曼星际蛮族入侵，中枢会议召开。
+            </p>
+            <div class="rounded-xl bg-blue-500/10 border border-blue-500/30 p-3.5 text-sm space-y-1">
+              <h4 class="font-bold text-blue-600 dark:text-blue-400">元老院（Dualists：实体二元论 + 属性二元论）</h4>
+              <p class="text-xs leading-relaxed"><strong>胜利条件（达成其一即可）：</strong><br>1. 消灭所有潜伏的自由卫队成员；<br>2. Plato 意识重建进度达到目标（<code>开局元老院人数 + 4</code>）。</p>
+            </div>
+            <div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3.5 text-sm space-y-1">
+              <h4 class="font-bold text-rose-600 dark:text-rose-400">自由卫队（Physicalists）</h4>
+              <p class="text-xs leading-relaxed"><strong>胜利条件（达成其一即可）：</strong><br>1. 所有「实体二元论」玩家被淘汰；<br>2. 所有「属性二元论」玩家被淘汰。</p>
+            </div>
+            <div class="divider my-1"></div>
+            <h3 class="font-bold text-sm flex items-center gap-1.5 text-warning">
+              <i data-lucide="alert-triangle" class="w-4 h-4"></i> GM 控场防错红线
+            </h3>
+            <ul class="space-y-2 text-xs text-base-content/80 list-disc pl-4">
+              <li><strong>首夜禁刀：</strong>第 1 轮夜晚自由卫队只确认身份，不可发动暗杀。</li>
+              <li><strong>双防御令牌过载：</strong>同一玩家同一晚被使用 ≥2 枚防御令牌时，保护自动失效！</li>
+              <li><strong>淘汰铁律：</strong>被淘汰者身份<strong>不公开</strong>，未使用个人资源<strong>全部作废</strong>，不得探索、投票、使用技能或透露身份。</li>
+              <li><strong>Super-Spartan vs Jackson：</strong>普通 2 证据查验首次查超级斯巴达人会得到错误答复，但 Jackson 的【Knowledge Argument】无视其被动并直接得知三派别之一。</li>
+            </ul>
           </div>
-          <div class="rule-callout callout-phys">
-            <h4>⚙️ 自由卫队（Physicalists）</h4>
-            <p><strong>胜利条件（达成其一即可）：</strong><br>1. 所有「实体二元论」玩家被淘汰；<br>2. 所有「属性二元论」玩家被淘汰。</p>
-          </div>
-          <h3>⚠️ GM 控场五大防错红线</h3>
-          <ul class="checklist">
-            <li><strong>首夜禁刀：</strong>第 1 轮夜晚自由卫队只确认身份，不可发动暗杀。</li>
-            <li><strong>双防御令牌过载：</strong>同一玩家同一晚被使用 ≥2 枚防御令牌时，保护自动失效！</li>
-            <li><strong>淘汰铁律：</strong>被淘汰者身份<strong>不公开</strong>，未使用个人资源<strong>全部作废</strong>，不得探索、投票、使用技能或透露身份。</li>
-            <li><strong>Super-Spartan vs Jackson：</strong>普通 2 证据查验首次查超级斯巴达人会得到错误答复，但 Jackson 的【Knowledge Argument】无视其被动并直接得知三派别之一。</li>
-          </ul>
         </div>
 
-        <div class="card">
-          <h2>📊 推荐人数配置表（附 1）</h2>
-          <table class="data-table">
-            <thead>
-              <tr><th>总人数</th><th>实体二元论</th><th>属性二元论</th><th>自由卫队</th><th>Plato 目标</th></tr>
-            </thead>
-            <tbody id="preset-table-body"></tbody>
-          </table>
+        <div class="card bg-base-100 border border-base-300 shadow-xs">
+          <div class="card-body p-5 space-y-4">
+            <h2 class="text-lg font-bold flex items-center gap-2">
+              <i data-lucide="table" class="w-5 h-5 text-primary"></i> 推荐人数配置表（附 1）
+            </h2>
+            <div class="overflow-x-auto">
+              <table class="table table-sm table-zebra">
+                <thead>
+                  <tr><th>总人数</th><th>实体二元论</th><th>属性二元论</th><th>自由卫队</th><th>Plato 目标</th></tr>
+                </thead>
+                <tbody id="preset-table-body"></tbody>
+              </table>
+            </div>
 
-          <h2 style="margin-top:1.5rem">🗺️ 三地点 D20 风险收益对照</h2>
-          <div id="locations-rule-list"></div>
+            <div class="divider my-1"></div>
+            <h2 class="text-lg font-bold flex items-center gap-2">
+              <i data-lucide="map" class="w-5 h-5 text-primary"></i> 三地点 D20 风险收益对照
+            </h2>
+            <div id="locations-rule-list" class="space-y-3"></div>
+          </div>
         </div>
       </div>
     </section>
 
     <!-- TAB 3: 卡牌与哲学图鉴 -->
-    <section id="tab-codex" class="tab-panel">
-      <div class="card">
-        <div class="card-header">
-          <h2>🃏 人物牌图鉴（18 张标准卡）</h2>
-          <div class="filter-bar">
-            <button class="btn btn-sm btn-gold filter-char active" data-faction="all">全部</button>
-            <button class="btn btn-sm btn-outline filter-char" data-faction="substance">实体二元论</button>
-            <button class="btn btn-sm btn-outline filter-char" data-faction="property">属性二元论</button>
-            <button class="btn btn-sm btn-outline filter-char" data-faction="physicalism">自由卫队</button>
+    <section id="tab-codex" class="tab-panel hidden space-y-5">
+      <div class="card bg-base-100 border border-base-300 shadow-xs">
+        <div class="card-body p-5 gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-lg font-bold">人物牌图鉴（18 张标准卡）</h2>
+            <div class="join">
+              <button class="btn btn-sm join-item btn-primary filter-char" data-faction="all">全部</button>
+              <button class="btn btn-sm join-item btn-outline filter-char" data-faction="substance">实体二元论</button>
+              <button class="btn btn-sm join-item btn-outline filter-char" data-faction="property">属性二元论</button>
+              <button class="btn btn-sm join-item btn-outline filter-char" data-faction="physicalism">自由卫队</button>
+            </div>
           </div>
+          <div id="codex-characters" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
         </div>
-        <div id="codex-characters" class="codex-grid"></div>
       </div>
 
-      <div class="card" style="margin-top:1.25rem">
-        <div class="card-header">
-          <h2>🎯 公共任务牌库（5 张标准任务）</h2>
+      <div class="card bg-base-100 border border-base-300 shadow-xs">
+        <div class="card-body p-5 gap-4">
+          <h2 class="text-lg font-bold">公共任务牌库（5 张标准任务）</h2>
+          <div id="codex-missions" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
         </div>
-        <div id="codex-missions" class="codex-grid"></div>
       </div>
 
-      <div class="card" style="margin-top:1.25rem">
-        <div class="card-header">
-          <h2>🧠 心灵哲学核心词条与思想实验（A list of Terms & People）</h2>
-          <input type="search" id="glossary-search" class="input-sm" placeholder="搜索哲学家或术语（如：Qualia, 蝙蝠, 玛丽）..." />
+      <div class="card bg-base-100 border border-base-300 shadow-xs">
+        <div class="card-body p-5 gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-lg font-bold">心灵哲学核心词条与思想实验</h2>
+            <label class="input input-bordered input-sm flex items-center gap-2 w-full sm:w-72">
+              <i data-lucide="search" class="w-4 h-4 opacity-50"></i>
+              <input type="search" id="glossary-search" class="grow" placeholder="搜索哲学家或术语（如：Qualia, 蝙蝠）..." />
+            </label>
+          </div>
+          <div id="codex-glossary" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
         </div>
-        <div id="codex-glossary" class="codex-grid"></div>
       </div>
     </section>
 
     <!-- TAB 4: 信封打印与战报日志 -->
-    <section id="tab-print" class="tab-panel">
-      <div class="card no-print">
-        <div class="card-header">
+    <section id="tab-print" class="tab-panel hidden space-y-5">
+      <div class="card bg-base-100 border border-base-300 shadow-xs no-print">
+        <div class="card-body p-5 flex-row flex-wrap items-center justify-between gap-4">
           <div>
-            <h2>🖨️ 线下信封表格打印 & 完整对局日志</h2>
-            <p class="muted">支持一键打印【附3 资源申请表】【附4 探索表】裁剪分发给玩家，或导出本局 Markdown 复盘战报</p>
+            <h2 class="text-lg font-bold">线下信封表格打印 & 完整对局日志</h2>
+            <p class="text-xs text-base-content/60">支持一键打印【附3 资源申请表】【附4 探索表】裁剪分发给玩家，或导出本局 Markdown 复盘战报</p>
           </div>
-          <div class="btn-group">
-            <button id="btn-print-forms" class="btn btn-gold">🖨️ 打印信封表格 (A4)</button>
-            <button id="btn-export-md" class="btn btn-outline">📝 导出 Markdown 战报</button>
+          <div class="flex gap-2">
+            <button id="btn-print-forms" class="btn btn-primary btn-sm gap-1.5">
+              <i data-lucide="printer" class="w-4 h-4"></i> 打印信封表格 (A4)
+            </button>
+            <button id="btn-export-md" class="btn btn-outline btn-sm gap-1.5">
+              <i data-lucide="file-text" class="w-4 h-4"></i> 导出 Markdown 战报
+            </button>
           </div>
         </div>
       </div>
 
       <div class="print-area" id="print-forms-area">
-        <div class="print-grid">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div class="slip-box">
             <h3>附 4 · 探索表（第 ___ 轮）</h3>
             <div class="slip-row"><span>玩家编号：</span><span class="line"></span></div>
@@ -223,31 +366,36 @@
             <div class="slip-row"><span>玩家编号：</span><span class="line"></span></div>
             <div class="slip-row"><span>调查目标（需消耗 2 份证据）：</span><span class="line"></span></div>
             <div class="slip-row"><span>防御令牌保护目标（1 枚/晚）：</span><span class="line"></span></div>
-            <div class="slip-row"><span>特殊技能申请（Putnam / Jackson 等）：</span><span class="line"></span></div>
+            <div class="slip-row"><span>特殊技能申请（Putnam / Jackson / Searle 等）：</span><span class="line"></span></div>
             <div class="slip-row"><span>（返还前 GM 填写）调查结果：</span><span class="line"></span></div>
           </div>
         </div>
       </div>
 
-      <div class="card no-print" style="margin-top:1.25rem">
-        <h2>📜 完整对局时间轴日志</h2>
-        <div id="full-log-list" class="log-timeline"></div>
+      <div class="card bg-base-100 border border-base-300 shadow-xs no-print">
+        <div class="card-body p-5 gap-3">
+          <h2 class="text-lg font-bold">完整对局时间轴日志</h2>
+          <div id="full-log-list" class="space-y-2 max-h-[420px] overflow-y-auto"></div>
+        </div>
       </div>
     </section>
   </main>
 
   <!-- 玩家上帝微调弹窗 -->
-  <div id="player-edit-modal" class="modal hidden no-print">
-    <div class="modal-backdrop"></div>
-    <div class="modal-dialog card">
-      <div class="modal-header">
-        <h3 id="modal-player-title">微调玩家状态</h3>
-        <button id="btn-close-modal" class="btn btn-sm btn-outline">✕</button>
+  <dialog id="player-edit-modal" class="modal no-print">
+    <div class="modal-box max-w-lg">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="modal-player-title" class="font-bold text-lg">微调玩家状态</h3>
+        <button id="btn-close-modal" class="btn btn-sm btn-circle btn-ghost">✕</button>
       </div>
-      <div id="modal-player-body" class="modal-body"></div>
+      <div id="modal-player-body"></div>
     </div>
-  </div>
+    <form method="dialog" class="modal-backdrop">
+      <button id="btn-backdrop-close">close</button>
+    </form>
+  </dialog>
 
-  <script type="module" src="js/ui.js?v=20261209v6"></script>
+  <script src="vendor/lucide.min.js?v=20261210v7"></script>
+  <script type="module" src="js/ui.js?v=20261210v7"></script>
 </body>
 </html>
