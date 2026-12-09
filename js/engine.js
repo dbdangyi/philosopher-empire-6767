@@ -9,7 +9,7 @@ import {
   CHARACTERS,
   LOCATIONS,
   PUBLIC_MISSIONS,
-} from './data.js';
+} from './data.js?v=20261209v5';
 
 export const PHASES = ['SETUP', 'NIGHT', 'DAWN', 'EXPLORE', 'RESOURCE', 'COUNCIL'];
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>哲人帝国 6767 · GM 进度管理与主持指引台</title>
-  <link rel="stylesheet" href="styles.css?v=20261209v4" />
+  <link rel="stylesheet" href="styles.css?v=20261209v5" />
 </head>
 <body class="neo-sci-fi">
   <header class="topbar no-print">
@@ -87,6 +87,9 @@
             </div>
           </div>
 
+          <!-- 本轮激活公共任务常驻提示横幅 -->
+          <div id="active-mission-banner" class="card mission-banner hidden"></div>
+
           <!-- 阶段操作主面板（由 ui.js 根据 state.phase 动态渲染） -->
           <div class="card action-card" id="phase-action-container"></div>
         </div>
@@ -164,7 +167,7 @@
     <section id="tab-codex" class="tab-panel">
       <div class="card">
         <div class="card-header">
-          <h2>🃏 人物牌图鉴（18 张标准卡 + 可选扩展）</h2>
+          <h2>🃏 人物牌图鉴（18 张标准卡）</h2>
           <div class="filter-bar">
             <button class="btn btn-sm btn-gold filter-char active" data-faction="all">全部</button>
             <button class="btn btn-sm btn-outline filter-char" data-faction="substance">实体二元论</button>
@@ -245,6 +248,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/ui.js?v=20261209v4"></script>
+  <script type="module" src="js/ui.js?v=20261209v5"></script>
 </body>
 </html>

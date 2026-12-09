@@ -15,8 +15,9 @@ import {
   resolveCouncilVote,
   advanceToNextRound,
 } from '../js/engine.js';
-import { PUBLIC_MISSIONS } from '../js/data.js';
+import { CHARACTERS, PUBLIC_MISSIONS } from '../js/data.js?v=20261209v5';
 
+assert.equal(CHARACTERS.length, 18, '标准人物牌应为 18 张（无 Dennett 扩展卡）');
 assert.equal(PUBLIC_MISSIONS.length, 5, '公共任务应仅保留 5 张标准卡');
 
 // 0. 校验同一局内角色不可重复

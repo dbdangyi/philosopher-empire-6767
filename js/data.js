@@ -260,17 +260,6 @@ export const CHARACTERS = [
     philosophyNote: '取消唯物主义（Eliminative Materialism）：「信念」「欲望」等民间心理学概念将被成熟的神经科学彻底取代。',
     isOptional: false,
   },
-  {
-    id: 'dennett',
-    enName: 'Dennett',
-    zhName: '丹尼特（可选扩展）',
-    faction: 'physicalism',
-    skillName: null,
-    skillPhase: null,
-    skillDesc: '文档分工表中的预备扩展人物（无固定技能，可用于替换或自定义技能试玩）。',
-    philosophyNote: '多重草稿模型与意向立场，质疑「笛卡尔剧场」与不可还原的感质（Qualia）。',
-    isOptional: true,
-  },
 ];
 
 // 3 个探索地点及 D20 风险收益检定

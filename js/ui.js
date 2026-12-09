@@ -10,7 +10,7 @@ import {
   PUBLIC_MISSIONS,
   PHILOSOPHY_GLOSSARY,
   PHASE_GUIDES,
-} from './data.js';
+} from './data.js?v=20261209v5';
 
 import {
   PHASE_LABELS,
@@ -32,7 +32,7 @@ import {
   advanceToNextRound,
   syncWinner,
   addLog,
-} from './engine.js';
+} from './engine.js?v=20261209v5';
 
 const STATE_KEY = 'empire6767_gm_state_v1';
 const PUBLIC_SNAPSHOT_KEY = 'empire6767_public_snapshot';
@@ -136,10 +136,42 @@ function renderAll() {
   renderTopBar();
   renderVictoryBanner();
   renderGuideCard();
+  renderActiveMissionBanner();
   renderPhaseActionPanel();
   renderRoster();
   renderLogs();
   document.getElementById('btn-undo').disabled = historyStack.length === 0;
+}
+
+function renderActiveMissionBanner() {
+  const banner = document.getElementById('active-mission-banner');
+  if (!banner) return;
+  const rs = state.roundState;
+  const showPhases = ['DAWN', 'EXPLORE', 'RESOURCE', 'COUNCIL'];
+  if (!state.gameStarted || !showPhases.includes(state.phase) || !rs.missionTriggered || !rs.mission) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  const n = state.players.filter((p) => p.alive).length;
+  const threshold = Math.floor(n / 2) + 1;
+  const m = rs.mission;
+  let statusBadge = '<span class="tag tag-gold">进行中</span>';
+  if (rs.missionCompleted) {
+    statusBadge = '<span class="tag" style="background:rgba(34,197,94,0.2);border-color:rgba(34,197,94,0.5);color:#86efac;">✅ 已达成</span>';
+  } else if (rs.resourceResolved) {
+    statusBadge = '<span class="tag">未达成</span>';
+  }
+
+  banner.classList.remove('hidden');
+  banner.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.65rem;margin-bottom:0.35rem;">
+      <strong style="color:var(--gold-bright);">🎯 本轮激活公共任务：${m.zhTitle}（${m.title}）</strong>
+      ${statusBadge}
+    </div>
+    <div style="font-size:0.88rem;"><strong>达成条件：</strong>${m.conditionText}（当前存活 ${n} 人，<code>⌊n/2⌋ + 1 = ${threshold}</code>）</div>
+    <div class="muted" style="margin-top:0.2rem;"><strong>任务奖励：</strong>${m.rewardText}</div>
+  `;
 }
 
 function renderTopBar() {
@@ -153,7 +185,9 @@ function renderTopBar() {
   const poolRemEl = document.getElementById('hud-pool-rem');
   if (poolRemEl) {
     const rem = state.publicPool?.fragmentsRemainder || 0;
-    poolRemEl.textContent = `公共池余留碎片: ${rem}/2`;
+    const totalF = state.publicPool?.totalFragments || 0;
+    const totalV = state.publicPool?.totalViruses || 0;
+    poolRemEl.textContent = `公共池余留碎片: ${rem}/2（累计 🧩${totalF} · 🦠${totalV}）`;
   }
 
   const sub = state.players.filter((p) => p.alive && p.faction === 'substance').length;
@@ -537,7 +571,7 @@ function renderNightPanel(container) {
 
 function renderDawnPanel(container) {
   const rs = state.roundState;
-  const missionOptions = state.customMissions
+  const missionOptions = PUBLIC_MISSIONS
     .map((m) => `<option value="${m.id}" ${rs.mission?.id === m.id ? 'selected' : ''}>${m.zhTitle} (${m.title})</option>`)
     .join('');
 
@@ -548,36 +582,68 @@ function renderDawnPanel(container) {
     <div class="form-grid">
       <div class="form-field">
         <label>公共任务 D20 掷骰（11–20 触发）</label>
-        <div style="display:flex;gap:0.4rem;">
+        <div style="display:flex;gap:0.4rem;align-items:center;">
           <input type="number" id="dawn-mission-roll" min="1" max="20" value="${rs.missionRoll ?? ''}" placeholder="1-20" style="width:90px;" />
-          <button id="btn-dawn-rand-roll" class="btn btn-outline btn-sm">🎲 机选</button>
+          <button type="button" id="btn-dawn-rand-roll" class="btn btn-outline btn-sm">🎲 投掷 D20</button>
         </div>
+        <span class="muted" id="dawn-roll-hint" style="font-size:0.8rem;">请输入或投掷 D20 判定本轮是否触发公共任务</span>
       </div>
       <div class="form-field">
-        <label>若触发公共任务（选择任务卡）</label>
-        <select id="dawn-mission-select">${missionOptions}</select>
+        <label>若触发公共任务（选择或抽取任务卡）</label>
+        <div style="display:flex;gap:0.4rem;align-items:center;">
+          <select id="dawn-mission-select" style="flex:1;">${missionOptions}</select>
+          <button type="button" id="btn-dawn-rand-mission" class="btn btn-outline btn-sm">🎲 随机抽取</button>
+        </div>
       </div>
     </div>
 
     <div class="btn-group">
-      <button id="btn-save-dawn" class="btn btn-primary">💾 确认公共任务判定</button>
-      <button id="btn-to-explore" class="btn btn-gold">🗺️ 进入阶段 3A · 地点探索</button>
+      <button id="btn-dawn-confirm-explore" class="btn btn-gold">✅ 确认本轮判定并进入阶段 3A · 地点探索</button>
     </div>
   `;
 
+  const rollInput = document.getElementById('dawn-mission-roll');
+  const rollHint = document.getElementById('dawn-roll-hint');
+  const missionSelect = document.getElementById('dawn-mission-select');
+
+  function updateRollHint() {
+    const val = Number(rollInput.value);
+    if (!rollInput.value || !Number.isFinite(val)) {
+      rollHint.textContent = '请输入或投掷 D20 判定本轮是否触发公共任务（未填则视为无任务）';
+      rollHint.style.color = '';
+      missionSelect.disabled = false;
+    } else if (val >= 11) {
+      rollHint.textContent = `D20 = ${val}（11–20）：🎯 触发公共任务！请确认右侧任务卡`;
+      rollHint.style.color = '#f5d061';
+      missionSelect.disabled = false;
+    } else {
+      rollHint.textContent = `D20 = ${val}（1–10）：本轮不触发公共任务`;
+      rollHint.style.color = '#94a3b8';
+      missionSelect.disabled = true;
+    }
+  }
+
+  rollInput.addEventListener('input', updateRollHint);
+  updateRollHint();
+
   document.getElementById('btn-dawn-rand-roll').onclick = () => {
-    document.getElementById('dawn-mission-roll').value = Math.floor(Math.random() * 20) + 1;
+    rollInput.value = Math.floor(Math.random() * 20) + 1;
+    updateRollHint();
   };
 
-  document.getElementById('btn-save-dawn').onclick = () => {
-    const rollVal = document.getElementById('dawn-mission-roll').value;
-    const missionId = document.getElementById('dawn-mission-select').value;
-    const mission = state.customMissions.find((m) => m.id === missionId) || null;
-
-    commitState(resolveDawnSetup(state, { missionRoll: rollVal, mission }));
+  document.getElementById('btn-dawn-rand-mission').onclick = () => {
+    const idx = Math.floor(Math.random() * PUBLIC_MISSIONS.length);
+    missionSelect.value = PUBLIC_MISSIONS[idx].id;
   };
 
-  document.getElementById('btn-to-explore').onclick = () => commitState(enterExplorePhase(state));
+  document.getElementById('btn-dawn-confirm-explore').onclick = () => {
+    const rollVal = rollInput.value;
+    const missionId = missionSelect.value;
+    const mission = PUBLIC_MISSIONS.find((m) => m.id === missionId) || null;
+    let next = resolveDawnSetup(state, { missionRoll: rollVal, mission });
+    next = enterExplorePhase(next);
+    commitState(next);
+  };
 }
 
 function renderExplorePanel(container) {
@@ -1151,7 +1217,7 @@ function renderStaticReferenceTabs() {
     .map(
       (m) => `
       <div class="codex-item">
-        <div style="display:flex;justify-content:space-between;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;">
           <strong>${m.zhTitle} (${m.title})</strong>
           <span class="tag tag-gold">标准卡</span>
         </div>

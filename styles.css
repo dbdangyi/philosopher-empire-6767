@@ -350,6 +350,8 @@ code {
   padding: 0.15rem 0.5rem;
   border-radius: 99px;
   border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tag-gold {
@@ -501,6 +503,14 @@ textarea:focus {
   background: rgba(245, 158, 11, 0.2);
   color: #fcd34d;
   border: 1px solid rgba(245, 158, 11, 0.45);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mission-banner {
+  border-left: 4px solid var(--gold) !important;
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.14), rgba(23, 30, 48, 0.95)) !important;
+  padding: 0.9rem 1.15rem !important;
 }
 
 /* Privacy Blur */
