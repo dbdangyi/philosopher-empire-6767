@@ -207,7 +207,7 @@ export function buildPlayerView(state, playerId, registry, roomCode) {
       phase: 'SETUP',
       phaseLabel: PHASE_LABELS.SETUP,
       platoProgress: 0,
-      platoTarget: 10,
+      platoTarget: 20,
       winner: null,
       headline: state?.publicBroadcast?.headline || '等待 GM 开启对局并分配身份',
       dawnReport: '',

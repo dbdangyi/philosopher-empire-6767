@@ -268,12 +268,10 @@ function renderTopBar() {
 
   const poolRemEl = document.getElementById('hud-pool-rem');
   if (poolRemEl) {
-    const fRem = state.publicPool?.fragmentsRemainder || 0;
-    const vRem = state.publicPool?.virusesRemainder || 0;
     const totalF = state.publicPool?.totalFragments || 0;
     const totalV = state.publicPool?.totalViruses || 0;
-    poolRemEl.textContent = `池余留 碎片 ${fRem}/2 · 病毒 ${vRem}/2`;
-    poolRemEl.title = `累计注入数据碎片 ${totalF} 份，累计注入病毒 ${totalV} 份`;
+    poolRemEl.textContent = `累计 碎片 ${totalF} · 病毒 ${totalV}`;
+    poolRemEl.title = `累计注入数据碎片 ${totalF} 份（每份 +1），累计注入病毒 ${totalV} 份（每份 -1）`;
   }
 
   const sub = state.players.filter((p) => p.alive && p.faction === 'substance').length;
@@ -1159,7 +1157,7 @@ function renderResourcePanel(container) {
                 </div>
                 <label class="flex items-center gap-2 text-xs cursor-pointer">
                   <input type="checkbox" id="skill-descartes" class="checkbox checkbox-xs checkbox-primary" ${!descartes.skillUsed && !descartes.statuses.shocked && !descartes.statuses.radiated ? '' : 'disabled'} ${rDraft.skills?.descartes ? 'checked' : ''} />
-                  <span>公开亮出身份发动：向公共池注入 2 份碎片（+1），并使 Plato 进度额外 +1</span>
+                  <span>公开亮出身份发动：向公共池注入 2 份碎片（+2），并使 Plato 进度额外 +1</span>
                 </label>
               </div>` : ''}
 
@@ -1655,7 +1653,7 @@ function openPlayerModal(playerId) {
 function renderStaticReferenceTabs() {
   document.getElementById('preset-table-body').innerHTML = Object.entries(PLAYER_PRESETS)
     .map(([total, c]) => {
-      const target = c.substance + c.property + 4;
+      const target = (c.substance + c.property + 4) * 2;
       return `<tr><td class="font-bold">${total} 人</td><td>${c.substance}</td><td>${c.property}</td><td>${c.physicalism}</td><td>${target} 点</td></tr>`;
     })
     .join('');

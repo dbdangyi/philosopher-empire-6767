@@ -48,10 +48,10 @@ export function createInitialState() {
     round: 0,
     phase: 'SETUP',
     platoProgress: 0,
-    platoTarget: 10,
+    platoTarget: 20,
     publicPool: {
-      fragmentsRemainder: 0, // 公共池余留碎片（0 或 1，满 2 份自动折算 +1 Plato 进度）
-      virusesRemainder: 0, // 公共池余留病毒（0 或 1，满 2 份自动折算 -1 Plato 进度）
+      fragmentsRemainder: 0,
+      virusesRemainder: 0,
       totalFragments: 0,
       totalViruses: 0,
     },
@@ -196,7 +196,7 @@ export function setupGame(state, opts) {
   next.round = 0;
   next.phase = 'SETUP';
   next.platoProgress = 0;
-  next.platoTarget = typeof opts.customPlatoTarget === 'number' ? opts.customPlatoTarget : senateCount + 4;
+  next.platoTarget = typeof opts.customPlatoTarget === 'number' ? opts.customPlatoTarget : (senateCount + 4) * 2;
   next.players = selectedChars.map((ch, idx) => ({
     id: idx + 1,
     seat: idx + 1,
@@ -355,7 +355,7 @@ export function eliminatePlayer(state, playerId, causeLabel) {
 }
 
 /**
- * 向公共池注入数据碎片（满 2 份自动折算 +1 Plato 进度，单数余留保留在 publicPool.fragmentsRemainder）
+ * 向公共池注入数据碎片（1 份数据碎片 = +1 Plato 进度）
  */
 export function addPublicFragments(state, count) {
   if (!state.publicPool) {
@@ -364,18 +364,16 @@ export function addPublicFragments(state, count) {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   if (n === 0) return 0;
   state.publicPool.totalFragments += n;
-  const total = (state.publicPool.fragmentsRemainder || 0) + n;
-  const gained = Math.floor(total / 2);
-  state.publicPool.fragmentsRemainder = total % 2;
-  state.platoProgress += gained;
+  state.publicPool.fragmentsRemainder = 0;
+  state.platoProgress += n;
   if (state.roundState?.roundStats) {
     state.roundState.roundStats.fragmentsGained += n;
   }
-  return gained;
+  return n;
 }
 
 /**
- * 向公共池注入病毒（满 2 份自动抵消 1 点 Plato 进度，单数余留保留在 publicPool.virusesRemainder）
+ * 向公共池注入病毒（1 份病毒 = -1 Plato 进度）
  */
 export function addPublicViruses(state, count) {
   if (!state.publicPool) {
@@ -384,11 +382,9 @@ export function addPublicViruses(state, count) {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   if (n === 0) return 0;
   state.publicPool.totalViruses += n;
-  const total = (state.publicPool.virusesRemainder || 0) + n;
-  const loss = Math.floor(total / 2);
-  state.publicPool.virusesRemainder = total % 2;
+  state.publicPool.virusesRemainder = 0;
   const before = state.platoProgress;
-  state.platoProgress = Math.max(0, state.platoProgress - loss);
+  state.platoProgress = Math.max(0, state.platoProgress - n);
   return before - state.platoProgress;
 }
 
@@ -682,12 +678,12 @@ export function resolveExploration(state, opts) {
         if (p.faction === 'physicalism') {
           const lost = addPublicViruses(next, 1 * mult);
           rs.roundStats.physLabSuccessCount += 1;
-          rewardText = `向公共池注入「病毒」×${mult}（本轮折算 -${lost} 进度，当前余留 ${next.publicPool.virusesRemainder}/2）`;
-          privateRewardText = `已向公共池秘密注入「病毒」×${mult}（每满 2 份病毒自动抵消 1 点 Plato 进度）。`;
+          rewardText = `向公共池注入「病毒」×${mult}（Plato 进度 -${lost}）`;
+          privateRewardText = `已向公共池秘密注入「病毒」×${mult}（每份病毒抵消 1 点 Plato 进度）。`;
         } else {
           const gained = addPublicFragments(next, 1 * mult);
-          rewardText = `向公共池注入「数据碎片」×${mult}（本轮折算 +${gained} 进度，当前余留 ${next.publicPool.fragmentsRemainder}/2）`;
-          privateRewardText = `已向公共池秘密注入「数据碎片」×${mult}（每满 2 份碎片自动折算 +1 点 Plato 进度）。`;
+          rewardText = `向公共池注入「数据碎片」×${mult}（Plato 进度 +${gained}）`;
+          privateRewardText = `已向公共池秘密注入「数据碎片」×${mult}（每份碎片提升 1 点 Plato 进度）。`;
         }
       } else if (locId === 'military') {
         p.resources.defense += 1 * mult;
@@ -910,7 +906,7 @@ export function resolveResourcePhase(state, payload) {
       });
       addLog(
         next,
-        `Descartes（${src.seat}号 ${src.name}）在 3B 公开亮出身份发动【Cogito Ergo Sum】：向公共池注入 2 份数据碎片（+1），且 Plato 进度额外 +1（当前 ${next.platoProgress}/${next.platoTarget}）！`,
+        `Descartes（${src.seat}号 ${src.name}）在 3B 公开亮出身份发动【Cogito Ergo Sum】：向公共池注入 2 份数据碎片（+2），且 Plato 进度额外 +1（当前 ${next.platoProgress}/${next.platoTarget}）！`,
         `${src.seat}号 ${src.name} 公开身份为【Descartes】，Plato 进度大幅提升！`
       );
       continue;
@@ -1008,7 +1004,7 @@ export function resolveResourcePhase(state, payload) {
             seat: src.seat,
             name: src.name,
             type: 'Smart · Identity Theory',
-            result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份病毒（折算 -${lost} 进度，余留 ${next.publicPool.virusesRemainder}/2）`,
+            result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份病毒（Plato 进度 -${lost}）`,
           });
           pushPrivateReceipt(src.id, {
             title: `第 ${next.round} 轮 · Smart 同一论`,

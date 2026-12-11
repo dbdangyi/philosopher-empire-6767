@@ -39,7 +39,7 @@ assert.throws(() => {
   });
 }, /只能出现一次/);
 
-// 1. 开局 8 人局：3 实体 + 3 属性 + 2 自由卫队 => Plato 目标 = 6 + 4 = 10
+// 1. 开局 8 人局：3 实体 + 3 属性 + 2 自由卫队 => Plato 目标 = (6 + 4) * 2 = 20
 let st = createInitialState();
 st = setupGame(st, {
   playerCount: 8,
@@ -55,7 +55,7 @@ st = setupGame(st, {
     'smart',
   ],
 });
-assert.equal(st.platoTarget, 10);
+assert.equal(st.platoTarget, 20);
 assert.equal(st.players.length, 8);
 assert.equal('fragments' in st.players[0].resources, false, '个人背包不应持有碎片');
 assert.equal('virus' in st.players[0].resources, false, '个人背包不应持有病毒');
@@ -126,7 +126,7 @@ assert.throws(() => {
   });
 }, /辐射状态/);
 
-// 6. 阶段 3B 集中发动 Searle（解除辐射并向公共池注入 1 碎片余留 1/2）+ Descartes（注入 2 碎片折算 +1 且额外 +1 => Plato=2）
+// 6. 阶段 3B 集中发动 Searle（解除辐射并向公共池注入 1 碎片 => +1）+ Descartes（注入 2 碎片 +2 且额外 +1 => Plato=4）
 //    + Jackson 无视 Super-Spartan + 2 证据查验首次触发 Super-Spartan + 3号双防御令牌过载
 st.players[2].resources.defense = 2;
 st.players[4].resources.defense = 1;
@@ -140,14 +140,13 @@ st = resolveResourcePhase(st, {
     { providerId: 5, targetId: 5 }, // 1 枚保护 5 号
   ],
   skillActions: [
-    { sourceId: 6, skillType: 'searle' }, // 解除自身辐射，公共池 +1 碎片 (余留 1/2)
-    { sourceId: 1, skillType: 'descartes' }, // 公共池 +2 碎片 (+1进度) 且额外 +1 => Plato=2，余留仍为 1/2
+    { sourceId: 6, skillType: 'searle' }, // 解除自身辐射，公共池 +1 碎片 (+1进度)
+    { sourceId: 1, skillType: 'descartes' }, // 公共池 +2 碎片 (+2进度) 且额外 +1 => Plato=4
     { sourceId: 5, targetId: 7, skillType: 'jackson' }, // Jackson 无视 Super-Spartan
   ],
 });
 assert.equal(st.players[5].statuses.radiated, false, 'Searle 发动中文房间后应解除辐射');
-assert.equal(st.publicPool.fragmentsRemainder, 1, '公共池应余留 1 份数据碎片');
-assert.equal(st.platoProgress, 2, 'Descartes 应使 Plato 进度提升至 2');
+assert.equal(st.platoProgress, 4, 'Searle (+1) + Descartes (+2+1) 应使 Plato 进度提升至 4');
 assert.equal(st.players[6].superSpartanShieldAvailable, false, 'Super-Spartan 被动应已消耗');
 assert.equal(st.roundState.activeDecrees.emergencyDecree, false, '军事区只有3人，8人阈值5，未触发紧急法令');
 
@@ -171,13 +170,12 @@ assert.equal(winTest.players[7].statuses.shocked, true, '8号自由卫队应被�
 
 winTest = enterDawnPhase(winTest);
 winTest = enterExplorePhase(winTest);
-// 验证公共池余留 1 份碎片 + 本轮实验室成功 1 份碎片 => 自动合成 +1 进度
+// 验证本轮实验室成功 1 份碎片 => 直接 +1 进度（4 -> 5）
 winTest = resolveExploration(winTest, {
   rolls: { 1: 15, 3: 15, 4: 15, 5: 15, 6: 15 },
   choices: { 1: 'laboratory', 3: 'archives', 4: 'archives', 5: 'archives', 6: 'archives' },
 });
-assert.equal(winTest.publicPool.fragmentsRemainder, 0, '余留 1 + 新 1 应合成为 0 余留');
-assert.equal(winTest.platoProgress, 3, '公共池合成后 Plato 进度应增至 3');
+assert.equal(winTest.platoProgress, 5, '1 份数据碎片应使 Plato 进度直接增至 5');
 
 winTest = enterResourcePhase(winTest);
 // 测试 Smart 在 3B 集中复制 3号档案馆成功基础奖励
@@ -195,12 +193,10 @@ winTest.players[6].alive = false;
 winTest = resolveCouncilVote(winTest, { 1: 8, 3: 8, 4: 8, 5: 8, 6: 8 }, false);
 assert.equal(winTest.winner?.camp, 'senate', '全部自由卫队淘汰后元老院应立即获胜');
 
-// 10. 测试公共池 2 份病毒抵消 1 点 Plato 进度
+// 10. 测试公共池 1 份病毒抵消 1 点 Plato 进度
 addPublicViruses(winTest, 1);
-assert.equal(winTest.publicPool.virusesRemainder, 1, '注入 1 份病毒应余留 1/2');
-assert.equal(winTest.platoProgress, 3, '1 份病毒不足 2 份，Plato 进度暂不扣减');
+assert.equal(winTest.platoProgress, 4, '注入 1 份病毒应直接抵消 1 点 Plato 进度');
 addPublicViruses(winTest, 1);
-assert.equal(winTest.publicPool.virusesRemainder, 0, '注入第 2 份病毒后余留应归 0');
-assert.equal(winTest.platoProgress, 2, '累计满 2 份病毒应抵消 1 点 Plato 进度');
+assert.equal(winTest.platoProgress, 3, '注入第 2 份病毒应再抵消 1 点 Plato 进度');
 
 console.log('✅ All 10 core rule & public-pool assertions passed!');
