@@ -90,6 +90,7 @@ export function createEmptyRoundState(roundNum) {
     missionOutcomeText: '',
     // 阶段3A：探索
     exploreRoll: null,
+    exploreRolls: {}, // { [playerId]: number } 每位玩家独立 D20 点数
     exploreChoices: {}, // { [playerId]: 'archives' | 'laboratory' | 'military' }
     exploreResolved: false,
     exploreResults: {}, // { [playerId]: { location, roll, outcome, summary, rewardText, labLeakSubtracted } }
@@ -532,18 +533,16 @@ export function classifyExploreRoll(locationId, roll) {
 /**
  * 阶段 3A：批量结算所有存活玩家的探索结果（数据碎片与病毒直接入公共池；特殊技能统一留到 3B 处理）
  * @param {Object} opts
- * @param {number} opts.roll 公共 D20 点数 (1-20)
+ * @param {Object} [opts.rolls] 每位玩家的独立 D20 点数 { [playerId]: number }
+ * @param {number} [opts.roll] 兼容旧版单骰子参数（当 opts.rolls 未提供某玩家点数时兜底）
  * @param {Object} opts.choices { [playerId]: 'archives'|'laboratory'|'military' }
  */
 export function resolveExploration(state, opts) {
   const next = cloneState(state);
   const rs = next.roundState;
-  const roll = Number(opts.roll);
-  if (!Number.isFinite(roll) || roll < 1 || roll > 20) {
-    throw new Error('公共 D20 骰子点数必须在 1 到 20 之间');
-  }
 
-  rs.exploreRoll = roll;
+  rs.exploreRoll = null;
+  rs.exploreRolls = {};
   rs.exploreChoices = { ...(opts.choices || {}) };
   rs.exploreResults = {};
   rs.roundStats = {
@@ -554,12 +553,14 @@ export function resolveExploration(state, opts) {
     evidenceSpent: 0,
   };
 
+  const rollLogs = [];
+
   for (const p of next.players) {
     if (!p.alive) continue;
     if (p.statuses.shocked) {
       rs.exploreResults[p.id] = {
         location: null,
-        roll,
+        roll: null,
         outcome: 'shocked',
         summary: '受【意识震荡】影响，本轮无法参与探索',
         rewardText: '无',
@@ -569,6 +570,15 @@ export function resolveExploration(state, opts) {
 
     const locId = rs.exploreChoices[p.id];
     if (!locId || !LOCATIONS[locId]) continue;
+
+    const rawRoll = opts.rolls && opts.rolls[p.id] !== undefined ? opts.rolls[p.id] : opts.roll;
+    const roll = Number(rawRoll);
+    if (!Number.isInteger(roll) || roll < 1 || roll > 20) {
+      throw new Error(`${p.seat}号 ${p.name} 的 D20 骰子点数必须在 1 到 20 之间`);
+    }
+
+    rs.exploreRolls[p.id] = roll;
+    rollLogs.push(`${p.seat}号:${roll}`);
 
     if (locId === 'military') {
       rs.roundStats.militaryVisitCount += 1;
@@ -639,8 +649,8 @@ export function resolveExploration(state, opts) {
   rs.exploreResolved = true;
   addLog(
     next,
-    `第 ${next.round} 轮地点探索结算完成（公共 D20 = ${roll}，碎片/病毒已直接入公共池）。`,
-    `第 ${next.round} 轮探索公共 D20 掷出 ${roll} 点。`
+    `第 ${next.round} 轮地点探索结算完成（各玩家独立 D20：${rollLogs.join('、') || '无'}，碎片/病毒已直接入公共池）。`,
+    `第 ${next.round} 轮地点探索已由 GM 完成独立 D20 检定。`
   );
   return syncWinner(next);
 }

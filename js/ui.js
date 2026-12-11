@@ -137,7 +137,7 @@ function buildPublicSnapshot(st) {
     missionText: rs.missionTriggered && rs.mission
       ? `${rs.mission.title}（${rs.mission.zhTitle}）：${rs.mission.conditionText} → ${rs.mission.rewardText}`
       : '本轮未触发公共任务',
-    exploreRoll: rs.exploreRoll,
+    exploreResolved: Boolean(rs.exploreResolved),
     activeDecrees: rs.activeDecrees,
     seats: st.players.map((p) => ({
       seat: p.seat,
@@ -768,24 +768,22 @@ function renderExplorePanel(container) {
           <span>实验室产出的「数据碎片」与「病毒」将直接进入公共池并自动折算 Plato 进度（个人仅持有证据与防御令牌）。所有角色特殊技能统一在下一阶段 <strong>3B · 特殊技能申请</strong> 集中处理。</span>
         </div>
 
-        <div class="form-control max-w-xs">
-          <span class="label-text text-xs font-semibold mb-1">公共 D20 骰子点数（1–20）</span>
-          <div class="join">
-            <input type="number" id="exp-roll" min="1" max="20" value="${rs.exploreRoll ?? ''}" placeholder="1-20" class="input input-bordered input-sm join-item w-24 tabular-nums" />
-            <button type="button" id="btn-exp-rand" class="btn btn-outline btn-sm join-item gap-1">
-              <i data-lucide="dices" class="w-3.5 h-3.5"></i> 投掷 D20
-            </button>
-          </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-base-200/70 border border-base-300 rounded-xl px-3.5 py-2.5">
+          <span class="text-xs text-base-content/75">每位存活玩家独立投掷 1 个 D20（支持一键全员随机、单独重掷或手动输入）</span>
+          <button type="button" id="btn-exp-rand-all" class="btn btn-outline btn-sm gap-1.5">
+            <i data-lucide="dices" class="w-4 h-4"></i> 一键为全员随机投掷 D20
+          </button>
         </div>
 
         <div class="rounded-xl border border-base-300 overflow-hidden">
           <div class="bg-base-200 px-3.5 py-2 text-xs font-bold flex items-center justify-between">
-            <span>点选每位存活玩家提交的探索地点</span>
+            <span>点选每位存活玩家的探索地点与独立 D20 点数</span>
             <span class="text-base-content/60 font-normal">档案馆/军事区 13–19 成功 · 实验室 10–19 成功</span>
           </div>
           <div class="divide-y divide-base-300">
             ${alive.map((p) => {
               const curChoice = rs.exploreChoices?.[p.id] || 'archives';
+              const curRoll = rs.exploreRolls?.[p.id] ?? '';
               return `
                 <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-base-100">
                   <div class="flex items-center gap-2">
@@ -794,16 +792,24 @@ function renderExplorePanel(container) {
                     ${p.statuses.shocked ? '<span class="badge badge-warning badge-soft badge-xs">震荡禁赛</span>' : ''}
                   </div>
                   ${p.statuses.shocked ? '<span class="text-xs text-base-content/50">本轮不可探索</span>' : `
-                    <div class="join exp-btn-group" data-pid="${p.id}" data-value="${curChoice}">
-                      <button type="button" class="btn btn-xs join-item exp-loc-btn ${curChoice === 'archives' ? 'btn-primary' : 'btn-outline'}" data-loc="archives">
-                        <i data-lucide="archive" class="w-3 h-3"></i> 档案馆
-                      </button>
-                      <button type="button" class="btn btn-xs join-item exp-loc-btn ${curChoice === 'laboratory' ? 'btn-primary' : 'btn-outline'}" data-loc="laboratory">
-                        <i data-lucide="flask-conical" class="w-3 h-3"></i> 实验室
-                      </button>
-                      <button type="button" class="btn btn-xs join-item exp-loc-btn ${curChoice === 'military' ? 'btn-primary' : 'btn-outline'}" data-loc="military">
-                        <i data-lucide="shield" class="w-3 h-3"></i> 军事区
-                      </button>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <div class="join exp-btn-group" data-pid="${p.id}" data-value="${curChoice}">
+                        <button type="button" class="btn btn-xs join-item exp-loc-btn ${curChoice === 'archives' ? 'btn-primary' : 'btn-outline'}" data-loc="archives">
+                          <i data-lucide="archive" class="w-3 h-3"></i> 档案馆
+                        </button>
+                        <button type="button" class="btn btn-xs join-item exp-loc-btn ${curChoice === 'laboratory' ? 'btn-primary' : 'btn-outline'}" data-loc="laboratory">
+                          <i data-lucide="flask-conical" class="w-3 h-3"></i> 实验室
+                        </button>
+                        <button type="button" class="btn btn-xs join-item exp-loc-btn ${curChoice === 'military' ? 'btn-primary' : 'btn-outline'}" data-loc="military">
+                          <i data-lucide="shield" class="w-3 h-3"></i> 军事区
+                        </button>
+                      </div>
+                      <div class="join">
+                        <input type="number" min="1" max="20" value="${curRoll}" placeholder="D20" data-pid="${p.id}" class="input input-bordered input-xs join-item w-16 tabular-nums exp-roll-input" />
+                        <button type="button" data-pid="${p.id}" class="btn btn-outline btn-xs join-item exp-roll-rand-btn" title="为该玩家随机投掷 D20">
+                          <i data-lucide="dices" class="w-3 h-3"></i>
+                        </button>
+                      </div>
                     </div>
                   `}
                 </div>
@@ -820,11 +826,11 @@ function renderExplorePanel(container) {
       ` : `
         <div class="alert alert-success alert-soft text-sm">
           <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i>
-          <span>公共 D20 = <strong>${rs.exploreRoll}</strong> · 探索结果已自动计入公共池与各玩家证据/防御令牌。</span>
+          <span>本轮各玩家独立 D20 探索结算已完成 · 探索结果已自动计入公共池与各玩家证据/防御令牌。</span>
         </div>
         <div class="rounded-xl border border-base-300 overflow-x-auto">
           <table class="table table-xs table-zebra">
-            <thead><tr><th>玩家</th><th>地点</th><th>判定结果</th><th>奖励 / 危机</th></tr></thead>
+            <thead><tr><th>玩家</th><th>地点</th><th>D20</th><th>判定结果</th><th>奖励 / 危机</th></tr></thead>
             <tbody>
               ${alive.map((p) => {
                 const r = rs.exploreResults[p.id];
@@ -832,6 +838,7 @@ function renderExplorePanel(container) {
                 return `<tr>
                   <td class="font-medium whitespace-nowrap">${p.seat}号 ${p.name}</td>
                   <td class="whitespace-nowrap">${r.location ? LOCATIONS[r.location].name : '-'}</td>
+                  <td class="whitespace-nowrap tabular-nums font-semibold">${r.roll ?? '-'}</td>
                   <td class="whitespace-nowrap">${r.summary}</td>
                   <td>${r.rewardText}</td>
                 </tr>`;
@@ -849,9 +856,19 @@ function renderExplorePanel(container) {
   `;
 
   if (!rs.exploreResolved) {
-    document.getElementById('btn-exp-rand').onclick = () => {
-      document.getElementById('exp-roll').value = Math.floor(Math.random() * 20) + 1;
+    document.getElementById('btn-exp-rand-all').onclick = () => {
+      document.querySelectorAll('.exp-roll-input').forEach((input) => {
+        input.value = Math.floor(Math.random() * 20) + 1;
+      });
     };
+
+    document.querySelectorAll('.exp-roll-rand-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const pid = btn.dataset.pid;
+        const input = document.querySelector(`.exp-roll-input[data-pid="${pid}"]`);
+        if (input) input.value = Math.floor(Math.random() * 20) + 1;
+      };
+    });
 
     document.querySelectorAll('.exp-btn-group').forEach((grp) => {
       grp.querySelectorAll('.exp-loc-btn').forEach((btn) => {
@@ -867,12 +884,15 @@ function renderExplorePanel(container) {
 
     document.getElementById('btn-resolve-explore').onclick = () => {
       try {
-        const roll = Number(document.getElementById('exp-roll').value);
+        const rolls = {};
+        document.querySelectorAll('.exp-roll-input').forEach((input) => {
+          rolls[input.dataset.pid] = input.value === '' ? NaN : Number(input.value);
+        });
         const choices = {};
         document.querySelectorAll('.exp-btn-group').forEach((grp) => {
           choices[grp.dataset.pid] = grp.dataset.value;
         });
-        commitState(resolveExploration(state, { roll, choices }));
+        commitState(resolveExploration(state, { rolls, choices }));
       } catch (err) {
         alert(err.message);
       }

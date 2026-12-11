@@ -74,7 +74,11 @@ function renderPublicSnapshot(snap) {
 
   els.dawnBox.textContent = snap.dawnReport || '暂无黎明播报';
   els.mission.textContent = snap.missionText || '本轮未触发公共任务';
-  els.exploreRoll.textContent = snap.exploreRoll ?? '--';
+  els.exploreRoll.textContent = snap.exploreResolved
+    ? '已由 GM 独立检定'
+    : snap.phase === 'EXPLORE'
+      ? '独立检定中...'
+      : '--';
 
   const decrees = [];
   if (snap.activeDecrees?.emergencyDecree) decrees.push('<span class="badge badge-warning badge-soft font-semibold">紧急法令：处决需过半数有效票</span>');

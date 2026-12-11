@@ -74,11 +74,21 @@ st = resolveDawnSetup(st, {
 });
 assert.equal(st.roundState.missionTriggered, true);
 
-// 4. 探索阶段：公共 D20=2（大失败），不再在 3A 结算特殊技能；
+// 4. 探索阶段：每位玩家独立 D20（1/3/4/6/8号=2大失败，2/7号=10，5号=15成功），不再在 3A 结算特殊技能；
 // 1号(Descartes)军事区短路；4号(Putnam)实验室大失败陷入辐射；6号(Searle)实验室大失败等待 3B 逆转
+// 5号(Jackson)军事区15点成功获得防御令牌，验证同一轮不同玩家按各自独立点数结算
 st = enterExplorePhase(st);
 st = resolveExploration(st, {
-  roll: 2,
+  rolls: {
+    1: 2,
+    2: 10,
+    3: 2,
+    4: 2,
+    5: 15,
+    6: 2,
+    7: 10,
+    8: 2,
+  },
   choices: {
     1: 'military',
     2: 'archives',
@@ -90,9 +100,20 @@ st = resolveExploration(st, {
     8: 'archives',
   },
 });
+assert.equal(st.roundState.exploreRolls[1], 2, '1号独立 D20 应记录为 2');
+assert.equal(st.roundState.exploreRolls[5], 15, '5号独立 D20 应记录为 15');
 assert.equal(st.players[0].statuses.shortCircuit, true, 'Descartes 在军事区大失败应触发短路');
 assert.equal(st.players[3].statuses.radiated, true, 'Putnam 实验室大失败应陷入辐射');
 assert.equal(st.players[5].statuses.radiated, true, 'Searle 3A 尚未发动中文房间前应处于辐射状态');
+assert.equal(st.players[4].resources.defense, 1, 'Jackson(5号)独立掷出 15 成功探索军事区应获得 1 枚防御令牌');
+
+// 4.1 校验缺少或非法个人点数时应抛出包含座位号的错误
+assert.throws(() => {
+  resolveExploration(enterExplorePhase(st), {
+    rolls: { 1: 10 },
+    choices: { 1: 'archives', 2: 'archives' },
+  });
+}, /2号/);
 
 // 5. 阶段 3B：Putnam 因辐射尝试用技能应被拒绝
 st = enterResourcePhase(st);
@@ -152,7 +173,7 @@ winTest = enterDawnPhase(winTest);
 winTest = enterExplorePhase(winTest);
 // 验证公共池余留 1 份碎片 + 本轮实验室成功 1 份碎片 => 自动合成 +1 进度
 winTest = resolveExploration(winTest, {
-  roll: 15,
+  rolls: { 1: 15, 3: 15, 4: 15, 5: 15, 6: 15 },
   choices: { 1: 'laboratory', 3: 'archives', 4: 'archives', 5: 'archives', 6: 'archives' },
 });
 assert.equal(winTest.publicPool.fragmentsRemainder, 0, '余留 1 + 新 1 应合成为 0 余留');
