@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="empire-dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>哲人帝国 6767 · 议员终端</title>
+  <link rel="stylesheet" href="styles.css?v=20261211v1" />
+</head>
+<body class="min-h-screen bg-base-200 text-base-content transition-colors duration-200 pb-24">
+  <!-- 顶部状态栏 -->
+  <header class="navbar bg-base-100/95 backdrop-blur border-b border-base-300 sticky top-0 z-40 px-3 sm:px-5 gap-2">
+    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+      <div class="w-9 h-9 rounded-xl bg-primary/15 text-primary border border-primary/25 grid place-items-center shrink-0">
+        <i data-lucide="landmark" class="w-5 h-5"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <h1 class="text-sm font-bold truncate">哲人帝国 6767</h1>
+          <span id="pl-room-badge" class="badge badge-xs badge-outline font-mono hidden">------</span>
+        </div>
+        <div class="flex items-center gap-1.5 text-[11px] text-base-content/65">
+          <span id="pl-conn-dot" class="inline-block w-2 h-2 rounded-full bg-warning"></span>
+          <span id="pl-conn-text" class="truncate">等待连接房间</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span id="pl-seat-badge" class="badge badge-primary badge-sm font-bold hidden">未入座</span>
+      <button id="pl-btn-switch-seat" class="btn btn-ghost btn-xs hidden" title="切换或退出当前座位">换座</button>
+      <button id="pl-theme-toggle" class="btn btn-ghost btn-sm btn-square" title="切换浅色 / 深色主题">
+        <i data-lucide="sun" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-xl mx-auto px-3.5 py-4 space-y-4">
+    <!-- 1. 房间连接与入座大厅 -->
+    <section id="pl-lobby-view" class="space-y-4">
+      <div class="card bg-base-100 border border-base-300 shadow-sm">
+        <div class="card-body p-4 space-y-3">
+          <h2 class="text-base font-bold flex items-center gap-2">
+            <i data-lucide="radio" class="w-4 h-4 text-primary"></i> 连接 GM 中枢控制台
+          </h2>
+          <div class="flex gap-2">
+            <input type="text" id="pl-room-input" maxlength="8" placeholder="输入 6 位房间码 (如 K7M4P9)" class="input input-bordered input-sm flex-1 uppercase font-mono tracking-widest" />
+            <button id="pl-btn-connect-room" class="btn btn-primary btn-sm shrink-0">连接</button>
+          </div>
+          <p class="text-xs text-base-content/60" id="pl-lobby-status">请输入 GM 屏幕上的房间码，或直接扫描 GM 提供的二维码进入。</p>
+        </div>
+      </div>
+
+      <div id="pl-seat-picker-card" class="card bg-base-100 border border-base-300 shadow-sm hidden">
+        <div class="card-body p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-bold flex items-center gap-2">
+              <i data-lucide="armchair" class="w-4 h-4 text-primary"></i> 选择你的议员席位
+            </h2>
+            <span class="text-xs text-base-content/60" id="pl-lobby-round-hint">开局准备中</span>
+          </div>
+          <div id="pl-seat-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+        </div>
+      </div>
+
+      <div id="pl-claim-form-card" class="card bg-base-100 border border-primary/40 shadow-sm hidden">
+        <div class="card-body p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-primary" id="pl-claim-title">认领座位</h3>
+            <button id="pl-btn-cancel-claim" class="btn btn-ghost btn-xs">取消</button>
+          </div>
+          <p id="pl-claim-desc" class="text-xs text-base-content/70"></p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label class="form-control">
+              <span class="label-text text-xs font-semibold mb-1">你的昵称</span>
+              <input type="text" id="pl-claim-nickname" maxlength="20" placeholder="例如：亚里士多德" class="input input-bordered input-sm w-full" />
+            </label>
+            <label class="form-control">
+              <span class="label-text text-xs font-semibold mb-1" id="pl-claim-pin-label">设置 4 位数字 PIN 码（换机重连用）</span>
+              <input type="tel" id="pl-claim-pin" maxlength="4" pattern="[0-9]*" inputmode="numeric" placeholder="4 位数字，如 1234" class="input input-bordered input-sm w-full font-mono tracking-widest" />
+            </label>
+          </div>
+          <div id="pl-claim-error" class="text-xs text-error hidden"></div>
+          <button id="pl-btn-submit-claim" class="btn btn-primary btn-sm w-full">确认入座</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 主游戏终端视图 -->
+    <section id="pl-game-view" class="hidden space-y-4">
+      <!-- 顶部 toast 提示 -->
+      <div id="pl-toast" class="alert alert-success alert-soft text-xs py-2.5 hidden"></div>
+
+      <!-- TAB 1: 行动台 -->
+      <div id="pl-tab-action" class="pl-tab-panel space-y-3.5">
+        <!-- 紧凑态势卡 -->
+        <div class="card bg-base-100 border border-base-300 shadow-xs">
+          <div class="card-body p-4 gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs text-base-content/60 font-medium" id="pl-hud-round">第 0 轮</div>
+                <div class="text-sm font-bold text-primary" id="pl-hud-phase">准备阶段</div>
+              </div>
+              <div class="text-right">
+                <div class="text-[11px] text-base-content/60">Plato 意识重建</div>
+                <div class="text-lg font-extrabold tabular-nums text-primary" id="pl-hud-plato">0 / 10</div>
+              </div>
+            </div>
+            <progress id="pl-hud-plato-bar" class="progress progress-primary w-full h-2.5" value="0" max="100"></progress>
+            <div id="pl-victory-alert" class="alert hidden text-xs py-2.5"></div>
+            <div id="pl-dawn-banner" class="rounded-lg bg-base-200 border border-base-300 px-3 py-2 text-xs hidden"></div>
+            <div id="pl-mission-banner" class="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs space-y-1 hidden"></div>
+            <div id="pl-decrees-row" class="flex flex-wrap gap-1.5 empty:hidden"></div>
+          </div>
+        </div>
+
+        <!-- 分阶段操作主卡 -->
+        <div id="pl-phase-card" class="card bg-base-100 border border-base-300 shadow-xs"></div>
+      </div>
+
+      <!-- TAB 2: 身份与密函 -->
+      <div id="pl-tab-identity" class="pl-tab-panel hidden space-y-3.5">
+        <div id="pl-identity-card" class="card bg-base-100 border border-base-300 shadow-xs"></div>
+        <div id="pl-teammates-card" class="card bg-base-100 border border-rose-500/30 shadow-xs hidden"></div>
+        <div class="card bg-base-100 border border-base-300 shadow-xs">
+          <div class="card-body p-4 gap-2.5">
+            <h3 class="text-sm font-bold flex items-center gap-1.5">
+              <i data-lucide="mail" class="w-4 h-4 text-primary"></i> 个人密函收件箱（附 3 / 附 4）
+            </h3>
+            <div id="pl-private-logs" class="space-y-2"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: 议会席位 & 随身推理笔记 -->
+      <div id="pl-tab-seats" class="pl-tab-panel hidden space-y-3.5">
+        <div id="pl-faction-reveal-card" class="alert alert-info alert-soft text-xs hidden"></div>
+        <div class="card bg-base-100 border border-base-300 shadow-xs">
+          <div class="card-body p-4 gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold flex items-center gap-1.5">
+                <i data-lucide="users" class="w-4 h-4 text-primary"></i> 议会席位与随身推理笔记
+              </h3>
+              <span class="text-[11px] text-base-content/55">笔记仅保存在本机</span>
+            </div>
+            <div id="pl-seats-list" class="space-y-2"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: 规则速查与图鉴 -->
+      <div id="pl-tab-rules" class="pl-tab-panel hidden space-y-3.5">
+        <div class="card bg-base-100 border border-base-300 shadow-xs">
+          <div class="card-body p-4 gap-3">
+            <h3 class="text-sm font-bold flex items-center gap-1.5">
+              <i data-lucide="dices" class="w-4 h-4 text-secondary"></i> 地点探索 D20 检定速查
+            </h3>
+            <div class="overflow-x-auto">
+              <table class="table table-xs table-zebra">
+                <thead>
+                  <tr><th>地点</th><th>大失败 (1–3)</th><th>失败</th><th>成功</th><th>大成功 (20)</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td class="font-semibold">档案馆</td><td>证据 -1</td><td>4–12</td><td>13–19</td><td>双倍</td></tr>
+                  <tr><td class="font-semibold">实验室</td><td>泄漏±1 & 辐射</td><td>4–9</td><td>10–19</td><td>双倍</td></tr>
+                  <tr><td class="font-semibold">军事区</td><td>防御短路</td><td>4–12</td><td>13–19</td><td>双倍</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="rounded-xl bg-base-200 border border-base-300 p-3 text-xs space-y-1">
+              <div class="font-bold text-warning">关键规则红线</div>
+              <p>• <strong>双防御令牌过载：</strong>同一目标单晚被使用 ≥2 枚防御令牌时保护全部失效。</p>
+              <p>• <strong>淘汰铁律：</strong>被淘汰者身份不公开，未使用个人资源作废，不可发言/投票。</p>
+              <p>• <strong>Super-Spartan：</strong>首次 2 证据查验返回错误答复，但不免疫 Jackson 技能。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card bg-base-100 border border-base-300 shadow-xs">
+          <div class="card-body p-4 gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold">角色技能与哲学词典</h3>
+              <input type="search" id="pl-rules-search" placeholder="搜索角色或术语..." class="input input-bordered input-xs w-40" />
+            </div>
+            <div id="pl-rules-codex" class="space-y-2 max-h-[55vh] overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 底部固定 4 栏导航 -->
+  <nav id="pl-bottom-nav" class="fixed bottom-0 inset-x-0 bg-base-100/95 backdrop-blur border-t border-base-300 z-40 grid grid-cols-4 h-16 pb-[env(safe-area-inset-bottom)] hidden">
+    <button class="pl-nav-btn active flex flex-col items-center justify-center gap-1 text-primary bg-primary/10 transition-colors" data-tab="action">
+      <i data-lucide="compass" class="w-4 h-4"></i>
+      <span class="text-[11px] font-medium">行动台</span>
+    </button>
+    <button class="pl-nav-btn flex flex-col items-center justify-center gap-1 text-base-content/65 hover:text-primary transition-colors" data-tab="identity">
+      <i data-lucide="shield-user" class="w-4 h-4"></i>
+      <span class="text-[11px] font-medium">身份密函</span>
+    </button>
+    <button class="pl-nav-btn flex flex-col items-center justify-center gap-1 text-base-content/65 hover:text-primary transition-colors" data-tab="seats">
+      <i data-lucide="users" class="w-4 h-4"></i>
+      <span class="text-[11px] font-medium">席位笔记</span>
+    </button>
+    <button class="pl-nav-btn flex flex-col items-center justify-center gap-1 text-base-content/65 hover:text-primary transition-colors" data-tab="rules">
+      <i data-lucide="book-open" class="w-4 h-4"></i>
+      <span class="text-[11px] font-medium">规则图鉴</span>
+    </button>
+  </nav>
+
+  <script src="vendor/lucide.min.js?v=20261210v7"></script>
+  <script src="vendor/peerjs.min.js?v=20261211v1"></script>
+  <script type="module" src="js/player.js?v=20261211v1"></script>
+</body>
+</html>

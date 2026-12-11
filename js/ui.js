@@ -35,9 +35,27 @@ import {
   addLog,
 } from './engine.js?v=20261210v7';
 
+import { createHostTransport } from './net.js?v=20261211v1';
+import {
+  generateRoomCode,
+  createSeatRegistry,
+  serializeSeatRegistry,
+  getBoundSeatForConnection,
+  markConnectionOffline,
+  claimSeat,
+  unbindSeat,
+  clearAllBindings,
+  buildLobbyView,
+  buildPlayerView,
+  applyClientAction,
+  getMaxSeatCount,
+} from './protocol.js?v=20261211v1';
+
 const STATE_KEY = 'empire6767_gm_state_v1';
 const PUBLIC_SNAPSHOT_KEY = 'empire6767_public_snapshot';
 const THEME_KEY = 'empire6767_theme';
+const ROOM_CODE_KEY = 'empire6767_room_code_v1';
+const SEAT_REGISTRY_KEY = 'empire6767_seat_registry_v1';
 const CHANNEL_NAME = 'empire6767_sync';
 const broadcastChannel = 'BroadcastChannel' in window ? new BroadcastChannel(CHANNEL_NAME) : null;
 
@@ -45,6 +63,37 @@ let state = loadState();
 let historyStack = [];
 let privacyMode = false;
 let scriptCollapsed = false;
+let roomCode = loadOrCreateRoomCode();
+let seatRegistry = loadSeatRegistry();
+let hostTransport = null;
+let peerStatus = 'connecting';
+let peerStatusDetail = '正在初始化 P2P 房间...';
+
+function loadOrCreateRoomCode() {
+  let code = localStorage.getItem(ROOM_CODE_KEY);
+  if (!code || !/^[A-Z0-9]{4,8}$/.test(code)) {
+    code = generateRoomCode(6);
+    localStorage.setItem(ROOM_CODE_KEY, code);
+  }
+  return code;
+}
+
+function loadSeatRegistry() {
+  try {
+    const raw = localStorage.getItem(SEAT_REGISTRY_KEY);
+    return createSeatRegistry(raw ? JSON.parse(raw) : {});
+  } catch {
+    return createSeatRegistry({});
+  }
+}
+
+function saveSeatRegistry() {
+  try {
+    localStorage.setItem(SEAT_REGISTRY_KEY, JSON.stringify(serializeSeatRegistry(seatRegistry)));
+  } catch {
+    // ignore
+  }
+}
 
 function refreshIcons() {
   if (window.lucide?.createIcons) {
@@ -75,6 +124,30 @@ function sanitizeLoadedState(st) {
   if (st.roundState) {
     delete st.roundState.eventCard;
     delete st.roundState.useSabotageToken;
+    if (!st.roundState.clientSubmissions) {
+      st.roundState.clientSubmissions = {
+        setupAck: {},
+        nightProposals: {},
+        ecclesChoiceId: null,
+        explore: {},
+        resource: {},
+        councilVotes: {},
+      };
+    }
+    if (!st.roundState.gmDrafts) {
+      st.roundState.gmDrafts = {
+        nightTargetManual: false,
+        nightTargetId: '',
+        resourceDraft: null,
+        councilVotes: {},
+      };
+    }
+  }
+  if (!st.lobbyConfig) {
+    st.lobbyConfig = { playerCount: 10, playerNames: {} };
+  }
+  if (!st.playerPrivateLogs) {
+    st.playerPrivateLogs = {};
   }
   if (Array.isArray(st.players)) {
     st.players.forEach((p) => {
@@ -114,7 +187,22 @@ function saveAndSync(pushUndo = false, prevState = null) {
     // ignore
   }
   if (broadcastChannel) broadcastChannel.postMessage(snap);
+  pushToConnectedClients();
   renderAll();
+}
+
+function pushToConnectedClients() {
+  if (!hostTransport) return;
+  const lobby = buildLobbyView(state, seatRegistry, roomCode);
+  hostTransport.broadcastAll(lobby);
+
+  for (const entry of Object.values(seatRegistry.bindings)) {
+    if (!Array.isArray(entry.connIds) || entry.connIds.length === 0) continue;
+    const view = buildPlayerView(state, entry.seat, seatRegistry, roomCode);
+    for (const connId of entry.connIds) {
+      hostTransport.sendTo(connId, view);
+    }
+  }
 }
 
 function commitState(nextState) {
@@ -161,6 +249,9 @@ function renderAll() {
   renderPhaseActionPanel();
   renderRoster();
   renderLogs();
+  renderRoomConnectBadge();
+  const roomModal = document.getElementById('room-connect-modal');
+  if (roomModal?.open) renderRoomModalContent();
   document.getElementById('btn-undo').disabled = historyStack.length === 0;
   refreshIcons();
 }
@@ -319,8 +410,8 @@ function renderPhaseActionPanel() {
 }
 
 function renderSetupCreator(container) {
-  const defaultCount = 10;
-  const preset = PLAYER_PRESETS[defaultCount];
+  const defaultCount = Number(state.lobbyConfig?.playerCount) || 10;
+  const preset = PLAYER_PRESETS[defaultCount] || PLAYER_PRESETS[10];
 
   container.innerHTML = `
     <div class="card-body p-5 gap-4">
@@ -435,15 +526,27 @@ function renderSetupCreator(container) {
 
     let html = '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">';
     for (let i = 1; i <= n; i += 1) {
+      const boundName = seatRegistry.bindings[i]?.nickname || state.lobbyConfig?.playerNames?.[i] || `${i}号玩家`;
+      const isOnline = Boolean(seatRegistry.bindings[i]?.connIds?.length);
       html += `
         <div class="rounded-lg bg-base-100 border border-base-300 p-2.5 space-y-1.5">
-          <div class="text-[11px] font-bold text-base-content/60">#${i} 号座位</div>
-          <input type="text" class="input input-bordered input-xs w-full setup-player-name" value="${i}号玩家" />
+          <div class="flex items-center justify-between text-[11px] font-bold text-base-content/60">
+            <span>#${i} 号座位</span>
+            ${isOnline ? '<span class="badge badge-success badge-soft badge-xs">📱 已连线</span>' : ''}
+          </div>
+          <input type="text" class="input input-bordered input-xs w-full setup-player-name" data-seat="${i}" value="${String(boundName).replace(/"/g, '&quot;')}" />
           ${isManual ? `<select class="select select-bordered select-xs w-full setup-player-char">${charOptions}</select>` : ''}
         </div>`;
     }
     html += '</div>';
     seatsBox.innerHTML = html;
+
+    seatsBox.querySelectorAll('.setup-player-name').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        if (!state.lobbyConfig) state.lobbyConfig = { playerCount: n, playerNames: {} };
+        state.lobbyConfig.playerNames[inp.dataset.seat] = inp.value;
+      });
+    });
 
     if (isManual) {
       document.querySelectorAll('.setup-player-char').forEach((sel) => {
@@ -463,13 +566,15 @@ function renderSetupCreator(container) {
   };
 
   countInput.addEventListener('change', () => {
-    const n = Number(countInput.value);
+    const n = Math.max(6, Math.min(18, Number(countInput.value) || 10));
+    if (!state.lobbyConfig) state.lobbyConfig = { playerCount: n, playerNames: {} };
+    state.lobbyConfig.playerCount = n;
     if (PLAYER_PRESETS[n]) {
       subInput.value = PLAYER_PRESETS[n].substance;
       propInput.value = PLAYER_PRESETS[n].property;
       physInput.value = PLAYER_PRESETS[n].physicalism;
     }
-    renderSeatInputs();
+    saveAndSync(false);
   });
   manualChk.addEventListener('change', renderSeatInputs);
   renderSeatInputs();
@@ -595,11 +700,21 @@ function renderNightPanel(container) {
       </div>
 
       ${!rs.nightResolved ? `
+        ${Object.keys(rs.clientSubmissions?.nightProposals || {}).length ? `
+          <div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs space-y-1 privacy-secret">
+            <div class="font-bold text-rose-600 dark:text-rose-400">📱 自由卫队手机端暗杀提议：</div>
+            ${Object.entries(rs.clientSubmissions.nightProposals).map(([pid, tid]) => {
+              const actor = state.players.find((x) => x.id === Number(pid));
+              const tgt = tid ? state.players.find((x) => x.id === Number(tid)) : null;
+              return `<div>• ${actor?.seat}号 ${actor?.name} 提议 → <strong>${tgt ? `${tgt.seat}号 ${tgt.name}` : '放弃暗杀（平安夜）'}</strong></div>`;
+            }).join('')}
+          </div>
+        ` : ''}
         <label class="form-control w-full max-w-md">
           <span class="label-text text-xs font-semibold mb-1">自由卫队暗杀目标</span>
           <select id="night-target" class="select select-bordered select-sm w-full">
-            <option value="">放弃暗杀（平安夜）</option>
-            ${alivePlayers.map((p) => `<option value="${p.id}">${p.seat}号 ${p.name}（${p.zhName}）</option>`).join('')}
+            <option value="" ${!rs.gmDrafts?.nightTargetId ? 'selected' : ''}>放弃暗杀（平安夜）</option>
+            ${alivePlayers.map((p) => `<option value="${p.id}" ${String(rs.gmDrafts?.nightTargetId || '') === String(p.id) ? 'selected' : ''}>${p.seat}号 ${p.name}（${p.zhName}）</option>`).join('')}
           </select>
         </label>
         <div>
@@ -620,12 +735,13 @@ function renderNightPanel(container) {
             <p class="text-xs text-base-content/75">选择一名当晚参与暗杀的自由卫队成员，使其在下一轮无法参加探索和投票：</p>
             <div class="flex flex-wrap gap-2">
               <select id="eccles-target" class="select select-bordered select-sm flex-1 min-w-[200px]">
-                ${alivePhys.map((p) => `<option value="${p.id}" ${rs.ecclesPretargetId === p.id ? 'selected' : ''}>${p.seat}号 ${p.name}（${p.zhName}）</option>`).join('')}
+                ${alivePhys.map((p) => `<option value="${p.id}" ${(rs.clientSubmissions?.ecclesChoiceId ?? rs.ecclesPretargetId) === p.id ? 'selected' : ''}>${p.seat}号 ${p.name}（${p.zhName}）</option>`).join('')}
               </select>
               <button id="btn-eccles-shock" class="btn btn-error btn-sm gap-1">
                 <i data-lucide="zap" class="w-3.5 h-3.5"></i> 确认震荡
               </button>
             </div>
+            ${rs.clientSubmissions?.ecclesChoiceId ? `<div class="text-xs font-semibold text-error">📱 Eccles 玩家已在手机端选择震荡目标：${alivePhys.find((x) => x.id === rs.clientSubmissions.ecclesChoiceId)?.seat || ''}号</div>` : ''}
           </div>
         ` : ''}
         <div>
@@ -638,6 +754,14 @@ function renderNightPanel(container) {
   `;
 
   if (!rs.nightResolved) {
+    const nightSel = document.getElementById('night-target');
+    if (nightSel) {
+      nightSel.onchange = () => {
+        if (!rs.gmDrafts) rs.gmDrafts = {};
+        rs.gmDrafts.nightTargetManual = true;
+        rs.gmDrafts.nightTargetId = nightSel.value;
+      };
+    }
     document.getElementById('btn-resolve-night').onclick = () => {
       try {
         const targetId = document.getElementById('night-target').value || null;
@@ -769,7 +893,10 @@ function renderExplorePanel(container) {
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2 bg-base-200/70 border border-base-300 rounded-xl px-3.5 py-2.5">
-          <span class="text-xs text-base-content/75">每位存活玩家独立投掷 1 个 D20（支持一键全员随机、单独重掷或手动输入）</span>
+          <div class="space-y-0.5">
+            <span class="text-xs text-base-content/75 block">每位存活玩家独立投掷 1 个 D20（支持一键全员随机、单独重掷或手动输入）</span>
+            <span class="text-xs font-semibold text-primary">📱 手机端探索信封已提交：${alive.filter((p) => !p.statuses.shocked && rs.clientSubmissions?.explore?.[p.id]).length} / ${alive.filter((p) => !p.statuses.shocked).length}</span>
+          </div>
           <button type="button" id="btn-exp-rand-all" class="btn btn-outline btn-sm gap-1.5">
             <i data-lucide="dices" class="w-4 h-4"></i> 一键为全员随机投掷 D20
           </button>
@@ -784,16 +911,18 @@ function renderExplorePanel(container) {
             ${alive.map((p) => {
               const curChoice = rs.exploreChoices?.[p.id] || 'archives';
               const curRoll = rs.exploreRolls?.[p.id] ?? '';
+              const submitted = Boolean(rs.clientSubmissions?.explore?.[p.id]);
               return `
                 <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-base-100">
                   <div class="flex items-center gap-2">
                     <span class="badge badge-neutral badge-sm font-bold tabular-nums">${p.seat}号</span>
                     <span class="text-sm font-medium">${p.name}</span>
+                    ${submitted ? '<span class="badge badge-success badge-soft badge-xs">📱 已交</span>' : ''}
                     ${p.statuses.shocked ? '<span class="badge badge-warning badge-soft badge-xs">震荡禁赛</span>' : ''}
                   </div>
                   ${p.statuses.shocked ? '<span class="text-xs text-base-content/50">本轮不可探索</span>' : `
                     <div class="flex flex-wrap items-center gap-2">
-                      <div class="join exp-btn-group" data-pid="${p.id}" data-value="${curChoice}">
+                      <div class="join exp-btn-group privacy-secret" data-pid="${p.id}" data-value="${curChoice}">
                         <button type="button" class="btn btn-xs join-item exp-loc-btn ${curChoice === 'archives' ? 'btn-primary' : 'btn-outline'}" data-loc="archives">
                           <i data-lucide="archive" class="w-3 h-3"></i> 档案馆
                         </button>
@@ -857,16 +986,31 @@ function renderExplorePanel(container) {
 
   if (!rs.exploreResolved) {
     document.getElementById('btn-exp-rand-all').onclick = () => {
+      if (!rs.exploreRolls) rs.exploreRolls = {};
       document.querySelectorAll('.exp-roll-input').forEach((input) => {
-        input.value = Math.floor(Math.random() * 20) + 1;
+        const val = Math.floor(Math.random() * 20) + 1;
+        input.value = val;
+        rs.exploreRolls[input.dataset.pid] = val;
       });
     };
+
+    document.querySelectorAll('.exp-roll-input').forEach((input) => {
+      input.oninput = () => {
+        if (!rs.exploreRolls) rs.exploreRolls = {};
+        rs.exploreRolls[input.dataset.pid] = input.value === '' ? '' : Number(input.value);
+      };
+    });
 
     document.querySelectorAll('.exp-roll-rand-btn').forEach((btn) => {
       btn.onclick = () => {
         const pid = btn.dataset.pid;
         const input = document.querySelector(`.exp-roll-input[data-pid="${pid}"]`);
-        if (input) input.value = Math.floor(Math.random() * 20) + 1;
+        if (input) {
+          const val = Math.floor(Math.random() * 20) + 1;
+          input.value = val;
+          if (!rs.exploreRolls) rs.exploreRolls = {};
+          rs.exploreRolls[pid] = val;
+        }
       };
     });
 
@@ -874,6 +1018,8 @@ function renderExplorePanel(container) {
       grp.querySelectorAll('.exp-loc-btn').forEach((btn) => {
         btn.onclick = () => {
           grp.dataset.value = btn.dataset.loc;
+          if (!rs.exploreChoices) rs.exploreChoices = {};
+          rs.exploreChoices[grp.dataset.pid] = btn.dataset.loc;
           grp.querySelectorAll('.exp-loc-btn').forEach((b) => {
             b.classList.toggle('btn-primary', b === btn);
             b.classList.toggle('btn-outline', b !== btn);
@@ -928,11 +1074,21 @@ function renderResourcePanel(container) {
     return '<span class="badge badge-success badge-soft badge-xs">可用</span>';
   };
 
+  if (!rs.gmDrafts) rs.gmDrafts = {};
+  if (!rs.gmDrafts.resourceDraft) {
+    rs.gmDrafts.resourceDraft = { defenseByPid: {}, evidenceChecks: [], factionProbes: [], skills: {} };
+  }
+  const rDraft = rs.gmDrafts.resourceDraft;
+  const resSubCount = alive.filter((p) => rs.clientSubmissions?.resource?.[p.id]).length;
+
   container.innerHTML = `
     <div class="card-body p-5 gap-4">
-      <h2 class="text-lg font-bold flex items-center gap-2">
-        <i data-lucide="package" class="w-5 h-5 text-primary"></i> 第 ${state.round} 轮 · 阶段 3B 资源申请与特殊技能集中结算
-      </h2>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-bold flex items-center gap-2">
+          <i data-lucide="package" class="w-5 h-5 text-primary"></i> 第 ${state.round} 轮 · 阶段 3B 资源申请与特殊技能集中结算
+        </h2>
+        ${!rs.resourceResolved ? `<span class="badge badge-primary badge-soft badge-sm font-semibold">📱 手机端信封已提交：${resSubCount} / ${alive.length}</span>` : ''}
+      </div>
 
       ${!rs.resourceResolved ? `
         <!-- 1. 防御令牌保护 -->
@@ -942,18 +1098,22 @@ function renderResourcePanel(container) {
             <table class="table table-xs">
               <thead><tr><th>玩家</th><th>持有证据 / 防御令牌</th><th>使用 1 枚防御令牌保护谁</th></tr></thead>
               <tbody>
-                ${alive.map((p) => `
+                ${alive.map((p) => {
+                  const defVal = rDraft.defenseByPid?.[p.id] || '';
+                  const sub = Boolean(rs.clientSubmissions?.resource?.[p.id]);
+                  return `
                   <tr>
-                    <td class="font-medium whitespace-nowrap">${p.seat}号 ${p.name}</td>
+                    <td class="font-medium whitespace-nowrap">${p.seat}号 ${p.name} ${sub ? '<span class="badge badge-success badge-soft badge-xs ml-1">📱</span>' : ''}</td>
                     <td class="whitespace-nowrap">证据 ${p.resources.evidence} · 防御 ${p.resources.defense}</td>
                     <td>
                       <select class="select select-bordered select-xs res-def-target" data-pid="${p.id}" ${p.resources.defense < 1 ? 'disabled' : ''}>
                         <option value="">不使用</option>
-                        ${alive.map((t) => `<option value="${t.id}">${t.seat}号 ${t.name}</option>`).join('')}
+                        ${alive.map((t) => `<option value="${t.id}" ${String(defVal) === String(t.id) ? 'selected' : ''}>${t.seat}号 ${t.name}</option>`).join('')}
                       </select>
                     </td>
                   </tr>
-                `).join('')}
+                `;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -986,7 +1146,7 @@ function renderResourcePanel(container) {
                   ${statusTag(searle)}
                 </div>
                 <label class="flex items-center gap-2 text-xs cursor-pointer">
-                  <input type="checkbox" id="skill-searle" class="checkbox checkbox-xs checkbox-primary" ${searleCanTrigger ? '' : 'disabled'} />
+                  <input type="checkbox" id="skill-searle" class="checkbox checkbox-xs checkbox-primary" ${searleCanTrigger ? '' : 'disabled'} ${rDraft.skills?.searle ? 'checked' : ''} />
                   <span>${searleCanTrigger ? '本轮实验室失败/大失败，发动【中文房间】重置为成功（+1 碎片入公共池）' : '当前不可发动（需本轮探索实验室失败或大失败且未使用过）'}</span>
                 </label>
               </div>` : ''}
@@ -998,7 +1158,7 @@ function renderResourcePanel(container) {
                   ${statusTag(descartes)}
                 </div>
                 <label class="flex items-center gap-2 text-xs cursor-pointer">
-                  <input type="checkbox" id="skill-descartes" class="checkbox checkbox-xs checkbox-primary" ${!descartes.skillUsed && !descartes.statuses.shocked && !descartes.statuses.radiated ? '' : 'disabled'} />
+                  <input type="checkbox" id="skill-descartes" class="checkbox checkbox-xs checkbox-primary" ${!descartes.skillUsed && !descartes.statuses.shocked && !descartes.statuses.radiated ? '' : 'disabled'} ${rDraft.skills?.descartes ? 'checked' : ''} />
                   <span>公开亮出身份发动：向公共池注入 2 份碎片（+1），并使 Plato 进度额外 +1</span>
                 </label>
               </div>` : ''}
@@ -1011,7 +1171,7 @@ function renderResourcePanel(container) {
                 </div>
                 <select id="skill-smart-target" class="select select-bordered select-xs w-full" ${!smart.skillUsed && !smart.statuses.shocked && !smart.statuses.radiated ? '' : 'disabled'}>
                   <option value="">本轮不使用</option>
-                  ${senateTargets.map((t) => `<option value="${t.id}">${t.seat}号 ${t.name}（${t.zhName}）</option>`).join('')}
+                  ${senateTargets.map((t) => `<option value="${t.id}" ${String(rDraft.skills?.smart || '') === String(t.id) ? 'selected' : ''}>${t.seat}号 ${t.name}（${t.zhName}）</option>`).join('')}
                 </select>
               </div>` : ''}
 
@@ -1023,7 +1183,7 @@ function renderResourcePanel(container) {
                 </div>
                 <select id="res-putnam-target" class="select select-bordered select-xs w-full" ${!putnam.skillUsed && !putnam.statuses.shocked && !putnam.statuses.radiated ? '' : 'disabled'}>
                   <option value="">本轮不使用</option>
-                  ${alive.map((t) => `<option value="${t.id}">${t.seat}号 ${t.name}</option>`).join('')}
+                  ${alive.map((t) => `<option value="${t.id}" ${String(rDraft.skills?.putnam || '') === String(t.id) ? 'selected' : ''}>${t.seat}号 ${t.name}</option>`).join('')}
                 </select>
               </div>` : ''}
 
@@ -1035,7 +1195,7 @@ function renderResourcePanel(container) {
                 </div>
                 <select id="res-jackson-target" class="select select-bordered select-xs w-full" ${!jackson.skillUsed && !jackson.statuses.shocked && !jackson.statuses.radiated ? '' : 'disabled'}>
                   <option value="">本轮不使用</option>
-                  ${alive.map((t) => `<option value="${t.id}">${t.seat}号 ${t.name}</option>`).join('')}
+                  ${alive.map((t) => `<option value="${t.id}" ${String(rDraft.skills?.jackson || '') === String(t.id) ? 'selected' : ''}>${t.seat}号 ${t.name}</option>`).join('')}
                 </select>
               </div>` : ''}
 
@@ -1047,7 +1207,7 @@ function renderResourcePanel(container) {
                 </div>
                 <select id="skill-eccles-preset" class="select select-bordered select-xs w-full" ${!eccles.skillUsed && !eccles.statuses.radiated ? '' : 'disabled'}>
                   <option value="">暂不预登记（若今晚遇害可在夜晚阶段现场指定）</option>
-                  ${alive.map((t) => `<option value="${t.id}" ${rs.ecclesPretargetId === t.id ? 'selected' : ''}>预登记怀疑目标：${t.seat}号 ${t.name}</option>`).join('')}
+                  ${alive.map((t) => `<option value="${t.id}" ${String(rDraft.skills?.eccles_preset || rs.ecclesPretargetId || '') === String(t.id) ? 'selected' : ''}>预登记怀疑目标：${t.seat}号 ${t.name}</option>`).join('')}
                 </select>
               </div>` : ''}
 
@@ -1110,10 +1270,40 @@ function renderResourcePanel(container) {
       row.querySelector('.btn-remove-check-row').onclick = () => {
         row.remove();
         syncChecksEmptyHint();
+        syncResourceDraftFromDom();
       };
     }
 
-    document.getElementById('btn-add-ev-check').onclick = () => {
+    function syncResourceDraftFromDom() {
+      document.querySelectorAll('.res-def-target').forEach((sel) => {
+        if (sel.value) rDraft.defenseByPid[sel.dataset.pid] = sel.value;
+        else delete rDraft.defenseByPid[sel.dataset.pid];
+      });
+      rDraft.evidenceChecks = [...document.querySelectorAll('.ev-check-row')].map((row) => ({
+        requesterId: Number(row.querySelector('.ev-req').value),
+        targetId: Number(row.querySelector('.ev-tgt').value),
+      }));
+      rDraft.factionProbes = [...document.querySelectorAll('.probe-row')].map((row) => ({
+        requesterId: Number(row.querySelector('.pr-req').value),
+        target1Id: Number(row.querySelector('.pr-t1').value),
+        target2Id: Number(row.querySelector('.pr-t2').value),
+      }));
+      rDraft.skills = {};
+      const se = document.getElementById('skill-searle');
+      if (se?.checked) rDraft.skills.searle = true;
+      const de = document.getElementById('skill-descartes');
+      if (de?.checked) rDraft.skills.descartes = true;
+      const sm = document.getElementById('skill-smart-target');
+      if (sm?.value) rDraft.skills.smart = Number(sm.value);
+      const pu = document.getElementById('res-putnam-target');
+      if (pu?.value) rDraft.skills.putnam = Number(pu.value);
+      const ja = document.getElementById('res-jackson-target');
+      if (ja?.value) rDraft.skills.jackson = Number(ja.value);
+      const ec = document.getElementById('skill-eccles-preset');
+      if (ec?.value) rDraft.skills.eccles_preset = Number(ec.value);
+    }
+
+    function appendEvCheckRow(initial = null) {
       const row = document.createElement('div');
       row.className = 'ev-check-row rounded-lg bg-base-100 border border-base-300 p-2.5 flex flex-wrap items-end gap-2';
       row.innerHTML = `
@@ -1121,13 +1311,20 @@ function renderResourcePanel(container) {
         <label class="form-control flex-1 min-w-[140px]"><span class="label-text text-[11px] mb-1">查验目标</span><select class="select select-bordered select-xs ev-tgt">${aliveOpts}</select></label>
         <button type="button" class="btn btn-error btn-outline btn-xs btn-remove-check-row gap-1"><i data-lucide="trash-2" class="w-3 h-3"></i> 删除</button>
       `;
+      if (initial) {
+        row.querySelector('.ev-req').value = String(initial.requesterId);
+        row.querySelector('.ev-tgt').value = String(initial.targetId);
+      }
+      row.querySelectorAll('select').forEach((s) => {
+        s.onchange = syncResourceDraftFromDom;
+      });
       checksList.appendChild(row);
       bindRowDelete(row);
       syncChecksEmptyHint();
       refreshIcons();
-    };
+    }
 
-    document.getElementById('btn-add-probe').onclick = () => {
+    function appendProbeRow(initial = null) {
       const row = document.createElement('div');
       row.className = 'probe-row rounded-lg bg-base-100 border border-base-300 p-2.5 flex flex-wrap items-end gap-2';
       row.innerHTML = `
@@ -1136,10 +1333,35 @@ function renderResourcePanel(container) {
         <label class="form-control flex-1 min-w-[120px]"><span class="label-text text-[11px] mb-1">目标 B</span><select class="select select-bordered select-xs pr-t2">${aliveOpts}</select></label>
         <button type="button" class="btn btn-error btn-outline btn-xs btn-remove-check-row gap-1"><i data-lucide="trash-2" class="w-3 h-3"></i> 删除</button>
       `;
+      if (initial) {
+        row.querySelector('.pr-req').value = String(initial.requesterId);
+        row.querySelector('.pr-t1').value = String(initial.target1Id);
+        row.querySelector('.pr-t2').value = String(initial.target2Id);
+      }
+      row.querySelectorAll('select').forEach((s) => {
+        s.onchange = syncResourceDraftFromDom;
+      });
       checksList.appendChild(row);
       bindRowDelete(row);
       syncChecksEmptyHint();
       refreshIcons();
+    }
+
+    (rDraft.evidenceChecks || []).forEach((item) => appendEvCheckRow(item));
+    (rDraft.factionProbes || []).forEach((item) => appendProbeRow(item));
+
+    document.querySelectorAll('.res-def-target, #skill-searle, #skill-descartes, #skill-smart-target, #res-putnam-target, #res-jackson-target, #skill-eccles-preset').forEach((el) => {
+      el.addEventListener('change', syncResourceDraftFromDom);
+    });
+
+    document.getElementById('btn-add-ev-check').onclick = () => {
+      appendEvCheckRow();
+      syncResourceDraftFromDom();
+    };
+
+    document.getElementById('btn-add-probe').onclick = () => {
+      appendProbeRow();
+      syncResourceDraftFromDom();
     };
 
     document.getElementById('btn-resolve-resource').onclick = () => {
@@ -1209,11 +1431,18 @@ function renderCouncilPanel(container) {
   if (rs.activeDecrees.politicalAmnesty) decrees.push('【政治赦免】得票最高者免死（平票除外）');
   if (rs.activeDecrees.mediaBlackout) decrees.push('【新闻封锁】禁止全场交流本轮探索情报');
 
+  const eligibleVoters = alive.filter((p) => !p.statuses.shocked);
+  const clientVotesCount = eligibleVoters.filter((p) => rs.clientSubmissions?.councilVotes?.[p.id]).length;
+  const draftVotes = rs.gmDrafts?.councilVotes || {};
+
   container.innerHTML = `
     <div class="card-body p-5 gap-4">
-      <h2 class="text-lg font-bold flex items-center gap-2">
-        <i data-lucide="gavel" class="w-5 h-5 text-primary"></i> 第 ${state.round} 轮 · 阶段 4 议会讨论与处决投票
-      </h2>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-bold flex items-center gap-2">
+          <i data-lucide="gavel" class="w-5 h-5 text-primary"></i> 第 ${state.round} 轮 · 阶段 4 议会讨论与处决投票
+        </h2>
+        ${!rs.councilResolved ? `<span class="badge badge-primary badge-soft badge-sm font-semibold">📱 手机端已投票：${clientVotesCount} / ${eligibleVoters.length}</span>` : ''}
+      </div>
 
       ${decrees.length ? `
         <div class="alert alert-warning alert-soft text-xs">
@@ -1226,22 +1455,27 @@ function renderCouncilPanel(container) {
           <table class="table table-xs table-zebra">
             <thead><tr><th>投票人</th><th>投票对象</th></tr></thead>
             <tbody>
-              ${alive.map((p) => `
+              ${alive.map((p) => {
+                const curV = draftVotes[p.id] || 'abstain';
+                const votedViaClient = Boolean(rs.clientSubmissions?.councilVotes?.[p.id]);
+                return `
                 <tr>
                   <td class="font-medium whitespace-nowrap">
                     ${p.seat}号 ${p.name}
+                    ${votedViaClient ? '<span class="badge badge-success badge-soft badge-xs ml-1">📱 已投</span>' : ''}
                     ${p.statuses.shocked ? '<span class="badge badge-warning badge-soft badge-xs ml-1">震荡禁投</span>' : ''}
                   </td>
                   <td>
                     ${p.statuses.shocked ? '<span class="text-xs text-base-content/50">无法投票</span>' : `
                       <select class="select select-bordered select-xs council-vote" data-pid="${p.id}">
-                        <option value="abstain">弃权</option>
-                        ${alive.map((t) => `<option value="${t.id}">投给 ${t.seat}号 ${t.name}</option>`).join('')}
+                        <option value="abstain" ${curV === 'abstain' ? 'selected' : ''}>弃权</option>
+                        ${alive.map((t) => `<option value="${t.id}" ${String(curV) === String(t.id) ? 'selected' : ''}>投给 ${t.seat}号 ${t.name}</option>`).join('')}
                       </select>
                     `}
                   </td>
                 </tr>
-              `).join('')}
+              `;
+              }).join('')}
             </tbody>
           </table>
         </div>
@@ -1267,6 +1501,13 @@ function renderCouncilPanel(container) {
   `;
 
   if (!rs.councilResolved) {
+    document.querySelectorAll('.council-vote').forEach((sel) => {
+      sel.onchange = () => {
+        if (!rs.gmDrafts) rs.gmDrafts = {};
+        if (!rs.gmDrafts.councilVotes) rs.gmDrafts.councilVotes = {};
+        rs.gmDrafts.councilVotes[sel.dataset.pid] = sel.value;
+      };
+    });
     document.getElementById('btn-resolve-vote').onclick = () => {
       const votes = {};
       document.querySelectorAll('.council-vote').forEach((sel) => {
@@ -1301,10 +1542,20 @@ function renderRoster() {
       if (p.statuses.shocked) statuses.push('意识震荡');
       if (p.revealed) statuses.push('已亮牌');
 
+      const binding = seatRegistry.bindings[p.seat];
+      const isOnline = Boolean(binding?.connIds?.length);
+      const isBound = Boolean(binding);
+      const connDot = isOnline
+        ? '<span class="inline-block w-2 h-2 rounded-full bg-success" title="手机端在线"></span>'
+        : isBound
+          ? '<span class="inline-block w-2 h-2 rounded-full bg-base-content/30" title="已绑定但当前离线"></span>'
+          : '';
+
       return `
         <div class="rounded-xl border border-base-300 bg-base-200/60 px-3 py-2.5 flex items-center justify-between gap-2 ${p.alive ? '' : 'opacity-45'}">
           <div class="min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5">
+              ${connDot}
               <span class="badge badge-neutral badge-xs font-bold tabular-nums">${p.seat}号</span>
               <strong class="text-sm truncate">${p.name}</strong>
               <span class="badge badge-xs font-semibold ${f.badgeClass} privacy-secret">${f.name} · ${p.zhName}</span>
@@ -1365,9 +1616,21 @@ function openPlayerModal(playerId) {
       <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="m-shock" class="checkbox checkbox-xs" ${p.statuses.shocked ? 'checked' : ''} /> 意识震荡（禁探索与投票）</label>
     </div>
 
-    <button id="btn-save-player-edit" class="btn btn-primary btn-sm w-full">保存微调</button>
+    <div class="flex gap-2">
+      <button id="btn-save-player-edit" class="btn btn-primary btn-sm flex-1">保存微调</button>
+      ${seatRegistry.bindings[p.seat] ? '<button id="btn-unbind-player-seat" class="btn btn-warning btn-outline btn-sm">解绑手机端</button>' : ''}
+    </div>
   `;
   modal.showModal();
+
+  const unbindBtn = document.getElementById('btn-unbind-player-seat');
+  if (unbindBtn) {
+    unbindBtn.onclick = () => {
+      kickSeatBinding(p.seat);
+      modal.close();
+      saveAndSync(false);
+    };
+  }
 
   document.getElementById('btn-save-player-edit').onclick = () => {
     const next = cloneState(state);
@@ -1618,6 +1881,248 @@ document.getElementById('glossary-search').addEventListener('input', (ev) => {
   renderGlossary(ev.target.value);
 });
 
+// ============================================================
+// 玩家客户端联机管理与 P2P 主机初始化
+// ============================================================
+function getPlayerJoinUrl() {
+  const url = new URL('player.html', window.location.href);
+  url.searchParams.set('room', roomCode);
+  return url.toString();
+}
+
+function renderRoomConnectBadge() {
+  const label = document.getElementById('room-connect-label');
+  if (!label) return;
+  const maxSeats = getMaxSeatCount(state);
+  const onlineCount = Object.values(seatRegistry.bindings).filter((b) => Array.isArray(b.connIds) && b.connIds.length > 0).length;
+  label.textContent = `玩家端 ${onlineCount}/${maxSeats}`;
+}
+
+function renderRoomModalContent() {
+  const codeEl = document.getElementById('room-code-display');
+  const dotEl = document.getElementById('room-peer-dot');
+  const statusEl = document.getElementById('room-peer-status');
+  const urlInput = document.getElementById('room-share-url');
+  const openTabBtn = document.getElementById('btn-open-player-tab');
+  const qrBox = document.getElementById('room-qr-box');
+  const seatTable = document.getElementById('room-seat-table');
+  if (!codeEl) return;
+
+  const shareUrl = getPlayerJoinUrl();
+  codeEl.textContent = roomCode;
+  urlInput.value = shareUrl;
+  openTabBtn.href = shareUrl;
+
+  const dotMap = {
+    ready: 'bg-success',
+    connecting: 'bg-warning animate-pulse',
+    error: 'bg-error',
+    offline: 'bg-base-content/40',
+  };
+  dotEl.className = `inline-block w-2.5 h-2.5 rounded-full ${dotMap[peerStatus] || 'bg-warning'}`;
+  statusEl.textContent = peerStatusDetail;
+
+  if (window.qrcode) {
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(shareUrl);
+      qr.make();
+      qrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2 });
+      const svg = qrBox.querySelector('svg');
+      if (svg) {
+        svg.style.width = '100%';
+        svg.style.height = '100%';
+      }
+    } catch {
+      qrBox.innerHTML = '<span class="text-xs text-error">二维码生成失败</span>';
+    }
+  } else {
+    qrBox.innerHTML = '<span class="text-xs text-base-content/60">未加载 QR 库</span>';
+  }
+
+  const maxSeats = getMaxSeatCount(state);
+  const rows = [];
+  for (let i = 1; i <= maxSeats; i += 1) {
+    const b = seatRegistry.bindings[i];
+    const p = state.gameStarted ? state.players.find((x) => x.seat === i) : null;
+    const displayName = p ? p.name : (b?.nickname || state.lobbyConfig?.playerNames?.[i] || `${i}号玩家`);
+    const online = Boolean(b?.connIds?.length);
+    const statusBadge = !b
+      ? '<span class="badge badge-ghost badge-xs">未入座</span>'
+      : online
+        ? '<span class="badge badge-success badge-soft badge-xs">🟢 在线</span>'
+        : '<span class="badge badge-warning badge-soft badge-xs">⚪ 已绑离线</span>';
+
+    rows.push(`
+      <div class="rounded-lg bg-base-200 border border-base-300 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0">
+          <div class="font-bold truncate">#${i} 号 · ${displayName}</div>
+          <div class="mt-0.5">${statusBadge}</div>
+        </div>
+        ${b ? `<button type="button" class="btn btn-warning btn-outline btn-xs btn-kick-seat" data-seat="${i}">解绑</button>` : ''}
+      </div>
+    `);
+  }
+  seatTable.innerHTML = rows.join('');
+  seatTable.querySelectorAll('.btn-kick-seat').forEach((btn) => {
+    btn.onclick = () => {
+      kickSeatBinding(Number(btn.dataset.seat));
+      saveAndSync(false);
+    };
+  });
+}
+
+function kickSeatBinding(seatNum) {
+  const kickedConns = unbindSeat(seatRegistry, seatNum);
+  saveSeatRegistry();
+  for (const cid of kickedConns) {
+    hostTransport?.sendTo(cid, { type: 'KICKED', reason: `GM 已重置 ${seatNum} 号座位绑定` });
+  }
+}
+
+function initHostTransport() {
+  if (hostTransport) {
+    hostTransport.destroy();
+    hostTransport = null;
+  }
+  hostTransport = createHostTransport({
+    roomCode,
+    onPeerStatusChange: (status, detail) => {
+      peerStatus = status;
+      peerStatusDetail = detail;
+      const roomModal = document.getElementById('room-connect-modal');
+      if (roomModal?.open) renderRoomModalContent();
+    },
+    onClientDisconnect: (connId) => {
+      if (markConnectionOffline(seatRegistry, connId)) {
+        renderRoomConnectBadge();
+        renderRoster();
+        const roomModal = document.getElementById('room-connect-modal');
+        if (roomModal?.open) renderRoomModalContent();
+      }
+    },
+    onMessage: (connId, msg) => {
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'HELLO' || msg.type === 'PING') {
+        hostTransport.sendTo(connId, buildLobbyView(state, seatRegistry, roomCode));
+        const boundSeat = getBoundSeatForConnection(seatRegistry, connId);
+        if (boundSeat) {
+          hostTransport.sendTo(connId, buildPlayerView(state, boundSeat, seatRegistry, roomCode));
+        }
+        return;
+      }
+
+      if (msg.type === 'CLAIM_SEAT') {
+        const res = claimSeat(seatRegistry, state, {
+          seat: msg.seat,
+          nickname: msg.nickname,
+          pin: msg.pin,
+          clientToken: msg.clientToken,
+          connId,
+        });
+        if (!res.ok) {
+          hostTransport.sendTo(connId, { type: 'CLAIM_RESULT', ok: false, error: res.error });
+          return;
+        }
+        saveSeatRegistry();
+        if (Array.isArray(res.replacedConnIds)) {
+          for (const oldCid of res.replacedConnIds) {
+            hostTransport.sendTo(oldCid, { type: 'KICKED', reason: `该座位已被新设备通过 PIN 码接管` });
+          }
+        }
+        if (!state.gameStarted) {
+          if (!state.lobbyConfig) state.lobbyConfig = { playerCount: 10, playerNames: {} };
+          state.lobbyConfig.playerNames[res.seat] = res.nickname;
+        }
+        hostTransport.sendTo(connId, { type: 'CLAIM_RESULT', ok: true, seat: res.seat, nickname: res.nickname });
+        hostTransport.sendTo(connId, buildPlayerView(state, res.seat, seatRegistry, roomCode));
+        saveAndSync(false);
+        return;
+      }
+
+      if (msg.type === 'PLAYER_ACTION') {
+        const boundSeat = getBoundSeatForConnection(seatRegistry, connId);
+        const seatNum = boundSeat || Number(msg.seat);
+        if (!seatNum) {
+          hostTransport.sendTo(connId, { type: 'ACTION_RESULT', ok: false, error: '请先认领座位' });
+          return;
+        }
+        const res = applyClientAction(state, seatNum, msg.action);
+        if (!res.ok) {
+          hostTransport.sendTo(connId, { type: 'ACTION_RESULT', ok: false, error: res.error });
+          return;
+        }
+        state = res.state;
+        const ackMsgs = {
+          ACK_SETUP: '已确认身份',
+          SUBMIT_NIGHT_PROPOSAL: '暗杀提议已送达',
+          SUBMIT_ECCLES_SHOCK: '意识震荡目标已提交给 GM',
+          SUBMIT_EXPLORE: '探索地点已秘密提交',
+          SUBMIT_RESOURCE: '阶段 3B 电子信封已提交',
+          SUBMIT_COUNCIL_VOTE: '议会选票已提交',
+        };
+        hostTransport.sendTo(connId, {
+          type: 'ACTION_RESULT',
+          ok: true,
+          message: ackMsgs[msg.action?.type] || '已提交',
+        });
+        saveAndSync(false);
+      }
+    },
+  });
+}
+
+document.getElementById('btn-room-connect')?.addEventListener('click', () => {
+  renderRoomModalContent();
+  document.getElementById('room-connect-modal')?.showModal();
+  refreshIcons();
+});
+
+document.getElementById('btn-close-room-modal')?.addEventListener('click', () => {
+  document.getElementById('room-connect-modal')?.close();
+});
+
+document.getElementById('btn-copy-room-url')?.addEventListener('click', async () => {
+  const url = getPlayerJoinUrl();
+  try {
+    await navigator.clipboard.writeText(url);
+    document.getElementById('btn-copy-room-url').textContent = '已复制';
+    setTimeout(() => {
+      document.getElementById('btn-copy-room-url').textContent = '复制链接';
+    }, 1500);
+  } catch {
+    document.getElementById('room-share-url').select();
+    document.execCommand('copy');
+  }
+});
+
+document.getElementById('btn-regen-room')?.addEventListener('click', () => {
+  if (!confirm('更换房间码将断开当前所有已连接的玩家手机端，确定更换吗？')) return;
+  const kicked = clearAllBindings(seatRegistry);
+  for (const cid of kicked) {
+    hostTransport?.sendTo(cid, { type: 'KICKED', reason: 'GM 已更换房间码，请重新扫码入座' });
+  }
+  saveSeatRegistry();
+  roomCode = generateRoomCode(6);
+  localStorage.setItem(ROOM_CODE_KEY, roomCode);
+  initHostTransport();
+  saveAndSync(false);
+  renderRoomModalContent();
+});
+
+document.getElementById('btn-clear-all-seats')?.addEventListener('click', () => {
+  if (!confirm('确定要清空所有座位的手机绑定吗？')) return;
+  const kicked = clearAllBindings(seatRegistry);
+  saveSeatRegistry();
+  for (const cid of kicked) {
+    hostTransport?.sendTo(cid, { type: 'KICKED', reason: 'GM 已重置全员座位绑定，请重新入座' });
+  }
+  saveAndSync(false);
+  renderRoomModalContent();
+});
+
 // 初始化渲染
+initHostTransport();
 renderStaticReferenceTabs();
 saveAndSync(false);

@@ -4,6 +4,7 @@
 
 - **GM 控制台**：[`https://dbdangyi.github.io/philosopher-empire-6767/`](https://dbdangyi.github.io/philosopher-empire-6767/)
 - **玩家公共投屏页（零剧透）**：[`https://dbdangyi.github.io/philosopher-empire-6767/public.html`](https://dbdangyi.github.io/philosopher-empire-6767/public.html)
+- **玩家独立客户端（手机扫码直连）**：[`https://dbdangyi.github.io/philosopher-empire-6767/player.html`](https://dbdangyi.github.io/philosopher-empire-6767/player.html)
 
 ## 核心功能
 

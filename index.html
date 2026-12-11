@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>哲人帝国 6767 · GM 进度管理与主持指引台</title>
-  <link rel="stylesheet" href="styles.css?v=20261210v8" />
+  <link rel="stylesheet" href="styles.css?v=20261211v1" />
 </head>
 <body class="min-h-screen bg-base-200 text-base-content transition-colors duration-200">
   <!-- 顶部导航栏 -->
@@ -46,6 +46,10 @@
       <button id="btn-privacy" class="btn btn-outline btn-sm gap-1.5" title="开启后模糊敏感身份，防止旁观玩家偷看">
         <i data-lucide="eye" class="w-4 h-4"></i>
         <span id="privacy-label">防窥：关</span>
+      </button>
+      <button id="btn-room-connect" class="btn btn-secondary btn-sm gap-1.5" title="管理玩家手机端扫码联机与座位绑定">
+        <i data-lucide="smartphone" class="w-4 h-4"></i>
+        <span id="room-connect-label">玩家端 0/10</span>
       </button>
       <a href="public.html" target="_blank" class="btn btn-primary btn-sm gap-1.5" title="在新窗口打开零剧透的公共投屏大屏">
         <i data-lucide="tv" class="w-4 h-4"></i>
@@ -395,7 +399,59 @@
     </form>
   </dialog>
 
+  <!-- 玩家联机与扫码入座管理弹窗 -->
+  <dialog id="room-connect-modal" class="modal no-print">
+    <div class="modal-box max-w-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-lg flex items-center gap-2">
+          <i data-lucide="smartphone" class="w-5 h-5 text-secondary"></i> 玩家独立客户端联机中心
+        </h3>
+        <button id="btn-close-room-modal" class="btn btn-sm btn-circle btn-ghost">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center rounded-xl bg-base-200 border border-base-300 p-4">
+        <div class="md:col-span-5 flex flex-col items-center gap-2">
+          <div id="room-qr-box" class="bg-white p-2.5 rounded-xl border border-base-300 w-40 h-40 grid place-items-center"></div>
+          <span class="text-[11px] text-base-content/60">玩家手机扫码直接入座</span>
+        </div>
+        <div class="md:col-span-7 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs text-base-content/60">当前房间码</div>
+              <div id="room-code-display" class="text-2xl font-extrabold font-mono tracking-widest text-primary">------</div>
+            </div>
+            <button id="btn-regen-room" class="btn btn-outline btn-xs gap-1">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> 更换房间码
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 text-xs">
+            <span id="room-peer-dot" class="inline-block w-2.5 h-2.5 rounded-full bg-warning"></span>
+            <span id="room-peer-status" class="text-base-content/80">正在初始化 P2P 房间...</span>
+          </div>
+          <div class="join w-full">
+            <input type="text" id="room-share-url" readonly class="input input-bordered input-xs join-item flex-1 font-mono text-[11px]" />
+            <button id="btn-copy-room-url" class="btn btn-primary btn-xs join-item">复制链接</button>
+            <a id="btn-open-player-tab" href="player.html" target="_blank" class="btn btn-outline btn-xs join-item">本机测试</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold">座位绑定与在线状态</h4>
+          <button id="btn-clear-all-seats" class="btn btn-error btn-outline btn-xs">清空全部绑定</button>
+        </div>
+        <div id="room-seat-table" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+      <button id="btn-room-backdrop-close">close</button>
+    </form>
+  </dialog>
+
   <script src="vendor/lucide.min.js?v=20261210v7"></script>
-  <script type="module" src="js/ui.js?v=20261210v7"></script>
+  <script src="vendor/peerjs.min.js?v=20261211v1"></script>
+  <script src="vendor/qrcode.min.js?v=20261211v1"></script>
+  <script type="module" src="js/ui.js?v=20261211v1"></script>
 </body>
 </html>

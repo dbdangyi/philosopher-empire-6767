@@ -67,6 +67,11 @@ export function createInitialState() {
     },
     // 可自定义的公共任务库副本（支持现场修改匹配实体卡）
     customMissions: cloneState(PUBLIC_MISSIONS),
+    lobbyConfig: {
+      playerCount: 10,
+      playerNames: {},
+    },
+    playerPrivateLogs: {},
     logs: [],
   };
 }
@@ -121,6 +126,20 @@ export function createEmptyRoundState(roundNum) {
     councilResolved: false,
     councilExecutedPlayerId: null,
     councilSummary: '',
+    clientSubmissions: {
+      setupAck: {},
+      nightProposals: {},
+      ecclesChoiceId: null,
+      explore: {},
+      resource: {},
+      councilVotes: {},
+    },
+    gmDrafts: {
+      nightTargetManual: false,
+      nightTargetId: '',
+      resourceDraft: null,
+      councilVotes: {},
+    },
   };
 }
 
@@ -203,6 +222,11 @@ export function setupGame(state, opts) {
   }));
 
   next.roundState = createEmptyRoundState(0);
+  next.playerPrivateLogs = {};
+  next.lobbyConfig = {
+    playerCount,
+    playerNames: Object.fromEntries(next.players.map((p) => [p.seat, p.name])),
+  };
   next.publicBroadcast = {
     headline: '开局准备阶段：身份已分发，请自由卫队成员在夜晚闭眼环节互相确认。',
     dawnReport: `Plato 意识重建目标已确立：需达成 ${next.platoTarget} 点进度。`,
@@ -228,6 +252,25 @@ export function addLog(state, text, publicText = null) {
     phase: state.phase,
     text,
     publicText,
+  });
+}
+
+export function appendPlayerPrivateLog(state, playerId, entry) {
+  if (!state.playerPrivateLogs || typeof state.playerPrivateLogs !== 'object') {
+    state.playerPrivateLogs = {};
+  }
+  const key = String(playerId);
+  if (!Array.isArray(state.playerPrivateLogs[key])) {
+    state.playerPrivateLogs[key] = [];
+  }
+  state.playerPrivateLogs[key].unshift({
+    id: entry.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    round: entry.round ?? state.round,
+    phase: entry.phase ?? state.phase,
+    tag: entry.tag || '密函',
+    title: entry.title || '',
+    summary: entry.summary || '',
+    tone: entry.tone || 'info',
   });
 }
 
@@ -565,6 +608,13 @@ export function resolveExploration(state, opts) {
         summary: '受【意识震荡】影响，本轮无法参与探索',
         rewardText: '无',
       };
+      appendPlayerPrivateLog(next, p.id, {
+        phase: 'EXPLORE',
+        tag: '附 4 · 探索结果单',
+        title: `第 ${next.round} 轮 · 无法探索`,
+        summary: '你受到【意识震荡】影响，本轮无法参与任何地点探索。',
+        tone: 'warning',
+      });
       continue;
     }
 
@@ -587,6 +637,7 @@ export function resolveExploration(state, opts) {
     const outcome = classifyExploreRoll(locId, roll);
     const mult = outcome === 'crit_success' ? 2 : 1;
     let rewardText = '无奖励，安全返回';
+    let privateRewardText = '无奖励，安全返回。';
     const summary = `${LOCATIONS[locId].name} · ${outcomeLabel(outcome)}`;
     let labLeakSubtracted = false;
 
@@ -595,21 +646,25 @@ export function resolveExploration(state, opts) {
         const lost = Math.min(1, p.resources.evidence);
         p.resources.evidence = Math.max(0, p.resources.evidence - 1);
         rewardText = `【档案污染】持有证据 -${lost}（当前 ${p.resources.evidence}）`;
+        privateRewardText = rewardText;
       } else if (locId === 'laboratory') {
         p.statuses.radiated = true;
         if (p.faction === 'physicalism') {
           next.platoProgress += 1;
           rewardText = '【培养舱轻微泄漏】自由卫队大失败 → Plato 进度 +1，且陷入辐射（本轮/当晚禁用技能）';
+          privateRewardText = '【培养舱轻微泄漏】Plato 进度 +1，且你陷入「辐射状态」（本轮/当晚无法使用特殊技能）。';
         } else {
           if (next.platoProgress > 0) {
             next.platoProgress -= 1;
             labLeakSubtracted = true;
           }
           rewardText = '【培养舱轻微泄漏】元老院大失败 → Plato 进度 -1，且陷入辐射（本轮/当晚禁用技能）';
+          privateRewardText = '【培养舱轻微泄漏】Plato 进度 -1，且你陷入「辐射状态」（本轮/当晚无法使用特殊技能；若你是 Searle 可在 3B 发动中文房间逆转）。';
         }
       } else if (locId === 'military') {
         p.statuses.shortCircuit = true;
         rewardText = '【防御系统短路】当晚无法接受任何防御令牌保护！';
+        privateRewardText = rewardText;
       }
     } else if (outcome === 'success' || outcome === 'crit_success') {
       if (locId === 'archives') {
@@ -617,22 +672,27 @@ export function resolveExploration(state, opts) {
         if (p.faction === 'physicalism') {
           p.resources.evidence += 1 * mult;
           rewardText = `获得「刺探派系」机会 ×${mult}（并记入伪装证据 +${mult}，可用于混淆视听）`;
+          privateRewardText = `获得「刺探派系」机会 ×${mult}（亦计入 1 份伪装证据，当前总计数 ${p.resources.evidence}）。`;
         } else {
           p.resources.evidence += 1 * mult;
           rewardText = `获得「证据」×${mult}（当前 ${p.resources.evidence}）`;
+          privateRewardText = rewardText;
         }
       } else if (locId === 'laboratory') {
         if (p.faction === 'physicalism') {
           const lost = addPublicViruses(next, 1 * mult);
           rs.roundStats.physLabSuccessCount += 1;
           rewardText = `向公共池注入「病毒」×${mult}（本轮折算 -${lost} 进度，当前余留 ${next.publicPool.virusesRemainder}/2）`;
+          privateRewardText = `已向公共池秘密注入「病毒」×${mult}（每满 2 份病毒自动抵消 1 点 Plato 进度）。`;
         } else {
           const gained = addPublicFragments(next, 1 * mult);
           rewardText = `向公共池注入「数据碎片」×${mult}（本轮折算 +${gained} 进度，当前余留 ${next.publicPool.fragmentsRemainder}/2）`;
+          privateRewardText = `已向公共池秘密注入「数据碎片」×${mult}（每满 2 份碎片自动折算 +1 点 Plato 进度）。`;
         }
       } else if (locId === 'military') {
         p.resources.defense += 1 * mult;
         rewardText = `获得「防御令牌」×${mult}（当前 ${p.resources.defense}）`;
+        privateRewardText = rewardText;
       }
     }
 
@@ -642,8 +702,16 @@ export function resolveExploration(state, opts) {
       outcome,
       summary,
       rewardText,
+      privateRewardText,
       labLeakSubtracted,
     };
+    appendPlayerPrivateLog(next, p.id, {
+      phase: 'EXPLORE',
+      tag: '附 4 · 探索结果单',
+      title: `第 ${next.round} 轮 · ${summary} (D20=${roll})`,
+      summary: privateRewardText,
+      tone: outcome === 'crit_fail' ? 'error' : outcome === 'fail' ? 'neutral' : 'success',
+    });
   }
 
   rs.exploreResolved = true;
@@ -692,6 +760,12 @@ export function resolveResourcePhase(state, payload) {
   const next = cloneState(state);
   const rs = next.roundState;
   const slips = [];
+  const privateReceipts = new Map();
+  const pushPrivateReceipt = (pid, entry) => {
+    const key = Number(pid);
+    if (!privateReceipts.has(key)) privateReceipts.set(key, []);
+    privateReceipts.get(key).push(entry);
+  };
 
   // 1. 先处理防御令牌保护记录（供下一夜使用；同目标 >=2 枚会在夜刀阶段自动过载失效）
   rs.pendingProtectionIds = {};
@@ -702,6 +776,11 @@ export function resolveResourcePhase(state, payload) {
     if (prov.resources.defense < 1) throw new Error(`${prov.seat}号防御令牌不足`);
     prov.resources.defense -= 1;
     rs.pendingProtectionIds[tgt.id] = (rs.pendingProtectionIds[tgt.id] || 0) + 1;
+    pushPrivateReceipt(prov.id, {
+      title: `第 ${next.round} 轮 · 防御令牌保护`,
+      summary: `已对 ${tgt.seat}号 ${tgt.name} 使用 1 枚防御令牌（将于今晚生效；若同一目标被累计使用 ≥2 枚则会过载失效）。`,
+      tone: 'info',
+    });
     addLog(next, `${prov.seat}号对 ${tgt.seat}号使用 1 枚防御令牌（该目标本晚累计令牌数：${rs.pendingProtectionIds[tgt.id]}）。`);
   }
 
@@ -731,6 +810,11 @@ export function resolveResourcePhase(state, payload) {
       type: '证据查验',
       result: `查验 ${tgt.seat}号 ${tgt.name}：${resultText} ${note}`,
     });
+    pushPrivateReceipt(req.id, {
+      title: `第 ${next.round} 轮 · 证据查验结果`,
+      summary: `查验 ${tgt.seat}号 ${tgt.name}：${resultText}`,
+      tone: isPhysResult ? 'error' : 'info',
+    });
     addLog(next, `${req.seat}号消耗 2 份证据查验 ${tgt.seat}号 → ${resultText} ${note}`);
   }
 
@@ -752,6 +836,11 @@ export function resolveResourcePhase(state, payload) {
       name: req.name,
       type: '刺探派系',
       result: resultText,
+    });
+    pushPrivateReceipt(req.id, {
+      title: `第 ${next.round} 轮 · 刺探派系结果`,
+      summary: resultText,
+      tone: 'info',
     });
     addLog(next, `自由卫队 ${req.seat}号发动【刺探派系】：${resultText}`);
   }
@@ -785,6 +874,7 @@ export function resolveResourcePhase(state, payload) {
       expRes.summary = '实验室 · 成功（Searle 发动【中文房间】重置）';
       const gained = addPublicFragments(next, 1);
       expRes.rewardText = `【中文房间】免除泄漏并向公共池注入 1 份数据碎片（折算 +${gained} 进度）`;
+      expRes.privateRewardText = '【中文房间】已免除泄漏与辐射，并向公共池秘密注入 1 份数据碎片。';
       src.skillUsed = true;
       rs.searleOverrideUsed = true;
       slips.push({
@@ -793,6 +883,11 @@ export function resolveResourcePhase(state, payload) {
         name: src.name,
         type: 'Searle · 中文房间',
         result: '实验室结果已重置为成功，1 份数据碎片已入公共池',
+      });
+      pushPrivateReceipt(src.id, {
+        title: `第 ${next.round} 轮 · Searle 中文房间`,
+        summary: '实验室探索结果已重置为成功，辐射状态已解除，1 份数据碎片已注入公共池。',
+        tone: 'success',
       });
       addLog(next, `Searle（${src.seat}号）在 3B 发动【Chinese Room】将实验室结果重置为成功，向公共池注入 1 份数据碎片。`);
       continue;
@@ -808,6 +903,11 @@ export function resolveResourcePhase(state, payload) {
       addPublicFragments(next, 2);
       next.platoProgress += 1;
       rs.descartesUsedThisRound = true;
+      pushPrivateReceipt(src.id, {
+        title: `第 ${next.round} 轮 · Cogito Ergo Sum`,
+        summary: '已公开身份并向公共池注入 2 份数据碎片，Plato 复活进度额外 +1。',
+        tone: 'success',
+      });
       addLog(
         next,
         `Descartes（${src.seat}号 ${src.name}）在 3B 公开亮出身份发动【Cogito Ergo Sum】：向公共池注入 2 份数据碎片（+1），且 Plato 进度额外 +1（当前 ${next.platoProgress}/${next.platoTarget}）！`,
@@ -820,6 +920,11 @@ export function resolveResourcePhase(state, payload) {
       const tgt = next.players.find((x) => x.id === Number(act.targetId) && x.alive);
       if (tgt) {
         rs.ecclesPretargetId = tgt.id;
+        pushPrivateReceipt(src.id, {
+          title: `第 ${next.round} 轮 · Eccles 意识震荡预登记`,
+          summary: `已预先登记怀疑目标：${tgt.seat}号 ${tgt.name}（若今晚遇害且符合条件可触发震荡）。`,
+          tone: 'info',
+        });
         addLog(next, `Eccles（${src.seat}号）预先登记了怀疑目标：${tgt.seat}号 ${tgt.name}（若今晚遇害且符合条件可一键震荡）。`);
       }
       continue;
@@ -845,6 +950,11 @@ export function resolveResourcePhase(state, payload) {
           type: 'Smart · Identity Theory',
           result: `目标 ${tgt.seat}号本轮探索未成功，未能复制奖励`,
         });
+        pushPrivateReceipt(src.id, {
+          title: `第 ${next.round} 轮 · Smart 同一论`,
+          summary: `目标 ${tgt.seat}号本轮探索未成功，未能复制奖励。`,
+          tone: 'neutral',
+        });
         addLog(next, `Smart（${src.seat}号）发动【Identity Theory】指定 ${tgt.seat}号，但目标本轮探索未成功。`);
       } else if (tgtRes.location === 'archives') {
         src.resources.evidence += 1;
@@ -855,6 +965,11 @@ export function resolveResourcePhase(state, payload) {
           type: 'Smart · Identity Theory',
           result: `复制 ${tgt.seat}号档案馆基础奖励：获得 1 次刺探/证据`,
         });
+        pushPrivateReceipt(src.id, {
+          title: `第 ${next.round} 轮 · Smart 同一论`,
+          summary: `成功复制 ${tgt.seat}号档案馆基础奖励：获得 1 次刺探/证据。`,
+          tone: 'success',
+        });
         addLog(next, `Smart（${src.seat}号）通过【Identity Theory】复制 ${tgt.seat}号档案馆基础奖励：获得 1 次刺探/证据。`);
       } else if (tgtRes.location === 'military') {
         src.resources.defense += 1;
@@ -864,6 +979,11 @@ export function resolveResourcePhase(state, payload) {
           name: src.name,
           type: 'Smart · Identity Theory',
           result: `复制 ${tgt.seat}号军事区基础奖励：获得 1 枚防御令牌`,
+        });
+        pushPrivateReceipt(src.id, {
+          title: `第 ${next.round} 轮 · Smart 同一论`,
+          summary: `成功复制 ${tgt.seat}号军事区基础奖励：获得 1 枚防御令牌。`,
+          tone: 'success',
         });
         addLog(next, `Smart（${src.seat}号）通过【Identity Theory】复制 ${tgt.seat}号军事区基础奖励：获得 1 枚防御令牌。`);
       } else if (tgtRes.location === 'laboratory') {
@@ -876,6 +996,11 @@ export function resolveResourcePhase(state, payload) {
             type: 'Smart · Identity Theory',
             result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份数据碎片`,
           });
+          pushPrivateReceipt(src.id, {
+            title: `第 ${next.round} 轮 · Smart 同一论`,
+            summary: `成功复制 ${tgt.seat}号实验室基础奖励：已向公共池注入 1 份数据碎片。`,
+            tone: 'success',
+          });
         } else {
           const lost = addPublicViruses(next, 1);
           slips.push({
@@ -884,6 +1009,11 @@ export function resolveResourcePhase(state, payload) {
             name: src.name,
             type: 'Smart · Identity Theory',
             result: `复制 ${tgt.seat}号实验室基础奖励：向公共池注入 1 份病毒（折算 -${lost} 进度，余留 ${next.publicPool.virusesRemainder}/2）`,
+          });
+          pushPrivateReceipt(src.id, {
+            title: `第 ${next.round} 轮 · Smart 同一论`,
+            summary: `成功复制 ${tgt.seat}号实验室基础奖励：已向公共池秘密注入 1 份病毒。`,
+            tone: 'success',
           });
         }
         addLog(next, `Smart（${src.seat}号）通过【Identity Theory】复制 ${tgt.seat}号实验室基础奖励并直接注入公共池。`);
@@ -894,6 +1024,11 @@ export function resolveResourcePhase(state, payload) {
         sourcePlayerId: src.id,
         targetPlayerId: tgt.id,
         skillName: 'Putnam · Functional Protection',
+      });
+      pushPrivateReceipt(src.id, {
+        title: `第 ${next.round} 轮 · Putnam 功能性保护`,
+        summary: `已对 ${tgt.seat}号 ${tgt.name} 施加功能性保护（今晚免疫暗杀，不受短路影响）。`,
+        tone: 'success',
       });
       addLog(next, `Putnam（${src.seat}号）发动【Functional Protection】保护 ${tgt.seat}号 ${tgt.name}。`);
     } else if (act.skillType === 'jackson') {
@@ -907,6 +1042,11 @@ export function resolveResourcePhase(state, payload) {
         type: 'Jackson · Knowledge Argument',
         result: msg,
       });
+      pushPrivateReceipt(src.id, {
+        title: `第 ${next.round} 轮 · Jackson 知识论证`,
+        summary: msg,
+        tone: 'info',
+      });
       addLog(next, `Jackson（${src.seat}号）发动【Knowledge Argument】→ ${msg}`);
     } else if (act.skillType === 'custom_protect') {
       src.skillUsed = true;
@@ -915,12 +1055,41 @@ export function resolveResourcePhase(state, payload) {
         targetPlayerId: tgt.id,
         skillName: `${src.zhName} · 特殊保护`,
       });
+      pushPrivateReceipt(src.id, {
+        title: `第 ${next.round} 轮 · 特殊保护`,
+        summary: `已保护 ${tgt.seat}号 ${tgt.name}。`,
+        tone: 'success',
+      });
       addLog(next, `${src.seat}号 ${src.zhName} 发动变体特殊保护技能，保护 ${tgt.seat}号 ${tgt.name}。`);
     }
   }
 
   // 5. 自动判定本轮公共任务是否达成
   evaluatePublicMission(next);
+
+  for (const p of next.players) {
+    if (!p.alive) continue;
+    const entries = privateReceipts.get(p.id);
+    if (entries && entries.length) {
+      entries.forEach((entry) => {
+        appendPlayerPrivateLog(next, p.id, {
+          phase: 'RESOURCE',
+          tag: '附 3 · 资源与技能返还单',
+          title: entry.title,
+          summary: entry.summary,
+          tone: entry.tone,
+        });
+      });
+    } else if (rs.clientSubmissions?.resource?.[p.id]) {
+      appendPlayerPrivateLog(next, p.id, {
+        phase: 'RESOURCE',
+        tag: '附 3 · 资源与技能返还单',
+        title: `第 ${next.round} 轮 · 资源申请已确认`,
+        summary: '本轮未消耗证据、防御令牌或主动技能。',
+        tone: 'neutral',
+      });
+    }
+  }
 
   rs.resourceSlips = slips;
   rs.resourceResolved = true;
